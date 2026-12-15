@@ -21,7 +21,7 @@ The key is a repository secret (`IVAO_API_KEY`), written into `BuiltInKeys.swift
 ## Web version (no signing, no Sideloadly)
 
 `docs\` is a web app (a PWA) that does the same job in Safari. It is published with GitHub Pages at
-<https://jasielespinosa.github.io/FSAircraftRadar-iOS/>. Open it in Safari, tap Share > Add to Home Screen.
+<https://97espi.github.io/FSAircraftRadar-iOS/>. Open it in Safari, tap Share > Add to Home Screen.
 
 - Lists, map, SimBrief, IVAO names (with your own API key typed in Settings), TOD and ATC alerts.
 - Alerts only work while the page is open with the screen on (a web page cannot run in the background).
