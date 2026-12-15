@@ -102,7 +102,7 @@ struct SettingsView: View {
                 SecureField("IVAO API key", text: $model.settings.ivaoApiKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Text("IVAO's public feed has no pilot names. With a key, a pilot's or controller's real name is shown if they allow sharing it, together with their public nickname if they set one; otherwise the VID is shown.")
+                Text("A key is built into the app; type your own here to use that one instead. IVAO's public feed has no pilot names. With a key, a pilot's or controller's real name is shown if they allow sharing it, together with their public nickname if they set one; otherwise the VID is shown.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -112,6 +112,7 @@ struct SettingsView: View {
                 Text("Version \(model.currentVersion)")
                 Link("Created by 97Espi", destination: URL(string: "https://www.youtube.com/@97espi")!)
                 Button("Version changes") { model.showFullChangelog() }
+                UpdateSection(updates: model.updates)
             }
         }
         .navigationTitle("Settings")

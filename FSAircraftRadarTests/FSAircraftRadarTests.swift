@@ -226,3 +226,101 @@ final class ChangelogTests: XCTestCase {
         XCTAssertEqual(Changelog.newerThan("1.0.0", current: "1.1.0").first?.version, "1.1.0")
     }
 }
+
+import CryptoKit
+
+final class UpdateCheckTests: XCTestCase {
+    private let page = """
+    <div class="flip-entry" id="entry-AAA111"><div class="flip-entry-title">FSAircraftRadar-v1.1.0.ipa</div></div>
+    <div class="flip-entry" id="entry-BBB222"><div class="flip-entry-title">FSAircraftRadar-v1.10.0.ipa</div></div>
+    <div class="flip-entry" id="entry-CCC333"><div class="flip-entry-title">FSAircraftRadar-v1.10.0.ipa.sig</div></div>
+    <div class="flip-entry" id="entry-DDD444"><div class="flip-entry-title">notes.txt</div></div>
+    """
+
+    func testNewestUsesNumbersNotText() {
+        XCTAssertEqual(UpdateCheck.newestIn(page), "1.10.0")
+        XCTAssertNil(UpdateCheck.newestIn("<html>nothing here</html>"))
+    }
+
+    func testCompareVersions() {
+        XCTAssertEqual(UpdateCheck.compareVersions("1.0.10", "1.0.9"), 1)
+        XCTAssertEqual(UpdateCheck.compareVersions("1.1", "1.1.0"), 0)
+        XCTAssertEqual(UpdateCheck.compareVersions("1.0.9", "1.1.0"), -1)
+    }
+
+    func testFileIds() {
+        XCTAssertEqual(UpdateCheck.fileId(in: page, named: "FSAircraftRadar-v1.10.0.ipa"), "BBB222")
+        XCTAssertEqual(UpdateCheck.fileId(in: page, named: "FSAircraftRadar-v1.10.0.ipa.sig"), "CCC333")
+        XCTAssertNil(UpdateCheck.fileId(in: page, named: "FSAircraftRadar-v9.9.9.ipa"))
+    }
+
+    func testCheckStatuses() async {
+        let available = await UpdateCheck.check(current: "1.1.1") { self.page }
+        XCTAssertEqual(available, .available(version: "1.10.0", ipaId: "BBB222", sigId: "CCC333"))
+        let latest = await UpdateCheck.check(current: "1.10.0") { self.page }
+        XCTAssertEqual(latest, .latest)
+        let none = await UpdateCheck.check(current: "1.1.1") { "<html></html>" }
+        XCTAssertEqual(none, .failed)
+        let error = await UpdateCheck.check(current: "1.1.1") { throw AppError("offline") }
+        XCTAssertEqual(error, .failed)
+    }
+
+    func testConfirmUrlOnlyFollowsDrive() {
+        let ok = #"<form action="https://drive.usercontent.google.com/download" method="get"><input type="hidden" name="id" value="X1"><input type="hidden" name="confirm" value="t"></form>"#
+        XCTAssertEqual(UpdateDownload.confirmUrl(ok), "https://drive.usercontent.google.com/download?id=X1&confirm=t")
+        let evil = ok.replacingOccurrences(of: "drive.usercontent.google.com", with: "evil.example.com")
+        XCTAssertNil(UpdateDownload.confirmUrl(evil))
+        XCTAssertNil(UpdateDownload.confirmUrl("<html>no form</html>"))
+    }
+}
+
+final class UpdateSignatureTests: XCTestCase {
+    private func signed(_ key: P256.Signing.PrivateKey, version: String, hash: Data) throws -> String {
+        let sig = try key.signature(for: UpdateSignature.message(version: version, sha256: hash))
+        return sig.rawRepresentation.base64EncodedString()
+    }
+
+    func testValidSignatureAccepted() throws {
+        let key = P256.Signing.PrivateKey()
+        let pub = key.publicKey.x963Representation.dropFirst().base64EncodedString()
+        let hash = Data(SHA256.hash(data: Data("an ipa".utf8)))
+        let sig = try signed(key, version: "1.2.0", hash: hash)
+        XCTAssertTrue(UpdateSignature.verify(version: "1.2.0", sha256: hash, signatureBase64: sig + "\n", publicKey: pub))
+    }
+
+    func testWrongVersionFileOrKeyRejected() throws {
+        let key = P256.Signing.PrivateKey()
+        let pub = key.publicKey.x963Representation.dropFirst().base64EncodedString()
+        let hash = Data(SHA256.hash(data: Data("an ipa".utf8)))
+        let other = Data(SHA256.hash(data: Data("another file".utf8)))
+        let sig = try signed(key, version: "1.2.0", hash: hash)
+        XCTAssertFalse(UpdateSignature.verify(version: "1.2.1", sha256: hash, signatureBase64: sig, publicKey: pub))
+        XCTAssertFalse(UpdateSignature.verify(version: "1.2.0", sha256: other, signatureBase64: sig, publicKey: pub))
+        let stranger = P256.Signing.PrivateKey().publicKey.x963Representation.dropFirst().base64EncodedString()
+        XCTAssertFalse(UpdateSignature.verify(version: "1.2.0", sha256: hash, signatureBase64: sig, publicKey: stranger))
+        XCTAssertFalse(UpdateSignature.verify(version: "1.2.0", sha256: hash, signatureBase64: "not base64!", publicKey: pub))
+    }
+
+    func testBuiltInPublicKeyIsAValidKey() {
+        let raw = Data(base64Encoded: UpdateSignature.publicKey)
+        XCTAssertEqual(raw?.count, 64)
+        XCTAssertNotNil(try? P256.Signing.PublicKey(x963Representation: Data([0x04]) + raw!))
+    }
+
+    func testFileHash() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("hash-test.bin")
+        try Data("abc".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(try UpdateSignature.sha256(of: url), Data(SHA256.hash(data: Data("abc".utf8))))
+    }
+}
+
+final class IvaoKeyTests: XCTestCase {
+    func testTypedKeyWinsOverBuiltIn() {
+        var s = AppSettings()
+        s.ivaoApiKey = "  typed  "
+        XCTAssertEqual(s.effectiveIvaoKey, "typed")
+        s.ivaoApiKey = ""
+        XCTAssertEqual(s.effectiveIvaoKey, BuiltInKeys.ivaoApiKey)
+    }
+}

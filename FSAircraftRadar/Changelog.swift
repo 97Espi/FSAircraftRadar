@@ -11,6 +11,13 @@ struct ChangelogEntry: Identifiable {
 enum Changelog {
     static let entries: [ChangelogEntry] = [
         ChangelogEntry(
+            version: "1.1.1", date: "2026-12-15",
+            changes: [
+                "Update check and \"Update now\": the app looks in the download folder at start and whenever Settings is opened. \"Update now\" downloads the new version, checks that it is signed by the developer, then opens the share sheet so you can install it with AltStore (iOS does not let an app install itself).",
+                "The IVAO API key is built in, so pilot and controller names work without typing a key. A key typed in Settings is used instead.",
+            ]
+        ),
+        ChangelogEntry(
             version: "1.1.0", date: "2026-12-15",
             changes: [
                 "Rebuilt on the current Android app (v1.7.0): the same alerts, sounds and own-route map.",

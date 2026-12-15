@@ -263,6 +263,12 @@ struct AppSettings: Codable, Equatable {
 
     init() {}
 
+    /// The key typed in Settings, else the one built into the app (empty in a build without one).
+    var effectiveIvaoKey: String {
+        let typed = ivaoApiKey.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? BuiltInKeys.ivaoApiKey : typed
+    }
+
     func atcAlert(_ network: Network) -> Bool { network == .vatsim ? alertAtcVatsim : alertAtcIvao }
 
     /// The alerts need your callsign and at least one switch on.

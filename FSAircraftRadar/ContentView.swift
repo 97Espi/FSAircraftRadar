@@ -52,7 +52,10 @@ struct ContentView: View {
             }
         }
         .task(id: scenePhase) {
-            if scenePhase == .active { await model.keepFresh() }
+            if scenePhase == .active {
+                model.updates.onAppStart() // in the background; doesn't delay the traffic
+                await model.keepFresh()
+            }
         }
         .task(id: model.alertTaskKey(active: scenePhase == .active)) {
             if scenePhase == .active { await model.runAlerts() }
@@ -66,6 +69,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showChangelog) {
             ChangelogView(entries: model.changelogEntries)
         }
+        .modifier(UpdateNotice(updates: model.updates, blocked: model.showChangelog))
     }
 
     // MARK: Header (controls + status)

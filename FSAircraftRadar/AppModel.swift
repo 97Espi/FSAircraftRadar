@@ -47,6 +47,9 @@ final class AppModel: ObservableObject {
     /// True while an alert sound is playing.
     @Published var alertSoundPlaying = false
 
+    /// Looks for a newer release (see UpdateController).
+    let updates: UpdateController
+
     private let alertPlayer = AlertPlayer()
     private let coordinator = AlertCoordinator(
         fetchFeed: { network in
@@ -75,6 +78,9 @@ final class AppModel: ObservableObject {
             initial = saved
         }
         settings = initial
+        updates = UpdateController(
+            current: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        )
         sort = initial.defaultSort
         showChangelogIfNew()
         alertPlayer.onPlayingChanged = { [weak self] playing in self?.alertSoundPlaying = playing }
@@ -375,7 +381,7 @@ final class AppModel: ObservableObject {
     // MARK: IVAO names
 
     private func resolveIvaoNames(top: [AircraftRow], controllers: [ControllerRow]) {
-        let key = settings.ivaoApiKey
+        let key = settings.effectiveIvaoKey
         if key.isEmpty || ivaoKeyRejected { return }
         var wanted: [(Int, Int)] = []
         for r in top { wanted.append((r.aircraft.userId, r.aircraft.sessionId)) }
