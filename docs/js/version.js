@@ -1,6 +1,14 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.2';
+export const VERSION = '1.0.3';
 export const CHANGELOG = [
+  {
+    version: '1.0.3', date: '2026-12-15',
+    changes: [
+      'The main page now looks like the Android and Windows apps: sliders for the number of aircraft and the range, the auto refresh switch and the alert switches are on it.',
+      'On a wide screen (a PC, or a phone on its side) the controls sit on the left and the list or map on the right, like the Windows app.',
+      'Map: "All routes" and "ATC" switches.',
+    ],
+  },
   {
     version: '1.0.2', date: '2026-12-15',
     changes: [

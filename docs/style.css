@@ -15,8 +15,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--text); font: 16px/1.35 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
-#app { display: flex; flex-direction: column; height: 100%; max-width: 820px; margin: 0 auto; }
-header.top { background: var(--brand); color: #fff; padding: calc(env(safe-area-inset-top) + 8px) 14px 8px; display: flex; align-items: center; gap: 8px; }
+#app { min-height: 100%; max-width: 820px; margin: 0 auto; }
+header.top { position: sticky; top: 0; z-index: 20; background: var(--brand); color: #fff; padding: calc(env(safe-area-inset-top) + 8px) 14px 8px; display: flex; align-items: center; gap: 8px; }
 header.top h1 { font-size: 18px; margin: 0; flex: 1; }
 .icon-btn { background: transparent; border: 0; color: inherit; font-size: 20px; width: 40px; height: 40px; border-radius: 20px; cursor: pointer; }
 .icon-btn:active { background: rgba(255,255,255,.2); }
@@ -32,14 +32,14 @@ input[type=text], input[type=number], input[type=search], select {
 button.primary { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 button.primary:disabled { opacity: .5; }
 button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font: inherit; cursor: pointer; white-space: nowrap; flex: none; align-self: stretch; }
-.status { padding: 2px 14px 6px; color: var(--muted); font-size: 13px; min-height: 20px; }
+.status { padding: 2px 2px 6px; color: var(--muted); font-size: 13px; min-height: 20px; }
 .status .err { color: var(--warn); }
 .alertbar { margin: 0 12px 6px; padding: 8px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .alertbar span { flex: 1; }
 .tip { margin: 0 12px 8px; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--accent); font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
 .tip span { flex: 1; }
-#content { flex: 1; overflow: auto; padding: 4px 12px calc(env(safe-area-inset-bottom) + 14px); -webkit-overflow-scrolling: touch; position: relative; }
-#content.map { padding: 0; overflow: hidden; }
+#content { padding: 4px 12px calc(env(safe-area-inset-bottom) + 14px); position: relative; isolation: isolate; }
+#content.map { padding: 0; overflow: hidden; height: 60vh; min-height: 320px; margin: 0 12px 12px; border-radius: 12px; border: 1px solid var(--line); }
 #map { position: absolute; inset: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 8px; }
 .card .l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -76,3 +76,37 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .leaflet-popup-content { font-size: 14px; }
 .leaflet-popup-content .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .leaflet-popup-content button { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid #999; background: #fff; cursor: pointer; }
+
+/* Quick settings, like the apps' main page */
+.slider label { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 2px; }
+.slider input[type=range] { display: block; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check.grow { flex: 1; }
+.check input[type=checkbox] { flex: none; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px 10px; display: grid; gap: 8px; }
+.box h3 { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.box select { width: auto; max-width: 45%; }
+.hint { color: var(--muted); font-size: 13px; }
+.row > select { flex: 1; }
+#btnScan { margin-left: auto; }
+.rtabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 12px 8px; }
+.rtabs .seg { flex: 1 1 130px; }
+.opts { display: flex; gap: 14px; align-items: center; flex: 1 1 130px; }
+.layout { display: block; }
+
+/* Wide screens (a PC, or a phone on its side): like the Windows app, controls left, list or map right */
+@media (min-width: 800px) {
+  #app { max-width: none; height: 100%; margin: 0; display: flex; flex-direction: column; }
+  header.top { position: static; }
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 350px 1fr; gap: 12px; padding: 12px 12px 0; }
+  .controls { overflow: auto; align-content: start; padding: 0 6px 12px 0; min-height: 0; }
+  .results { display: flex; flex-direction: column; min-height: 0; }
+  .rtabs { padding: 0 0 8px; }
+  .rtabs .seg { flex: 0 0 auto; }
+  .rtabs .seg button { padding: 9px 18px; }
+  .opts { flex: 0 0 auto; }
+  #content { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px 0; -webkit-overflow-scrolling: touch; }
+  #content.map { height: auto; min-height: 0; margin: 0 0 12px; }
+  .alertbar { margin: 8px 12px 0; }
+}
+.opts .check span { white-space: nowrap; }

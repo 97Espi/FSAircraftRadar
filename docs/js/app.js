@@ -13,6 +13,7 @@ let settings;
 try { settings = core.mergeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY))); } catch { settings = core.mergeSettings(null); }
 let sortOption = settings.defaultSort;
 let subView = 'Aircraft';
+const mapOpts = { allRoutes: false, showAtc: true };
 const st = {
   loading: false, error: null, lastUpdated: null, simbriefBusy: false,
   feed: [], controllerFeed: [], airport: null, lists: { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null },
@@ -41,20 +42,55 @@ function buildShell() {
     <button class="icon-btn" id="btnAbout" aria-label="About">ⓘ</button>
     <button class="icon-btn" id="btnSettings" aria-label="Settings">⚙</button></header>
   <div id="tip"></div>
-  <section class="controls">
+  <div id="alertbar"></div>
+  <div class="layout">
+   <aside class="controls">
     <div class="row"><div class="seg" id="segRef"><button data-v="callsign">Callsign</button><button data-v="airport">Closest Airport</button></div></div>
     <div class="row"><input type="text" id="inRef" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="ghost" id="btnSimbrief">SimBrief</button></div>
-    <div class="row"><div class="seg" id="segNet"><button data-v="VATSIM">VATSIM</button><button data-v="IVAO">IVAO</button></div>
+    <div class="row"><div class="seg" id="segNet"><button data-v="VATSIM">VATSIM</button><button data-v="IVAO">IVAO</button></div></div>
+    <div class="slider"><label for="rngMax"><span>Nearest aircraft to show</span><span class="val" id="valMax"></span></label>
+      <input type="range" id="rngMax" min="1" max="${core.LIMITS.maxAircraft}" step="1"></div>
+    <div class="slider"><label for="rngRange"><span>Maximum range</span><span class="val" id="valRange"></span></label>
+      <input type="range" id="rngRange" min="${core.LIMITS.rangeMin}" max="${core.LIMITS.rangeMax}" step="${core.LIMITS.rangeStep}"></div>
+    <label class="check"><input type="checkbox" id="chkAuto"><span id="txtAuto"></span></label>
+    <div class="box"><h3>Alerts</h3>
+      <div class="row"><label class="check grow"><input type="checkbox" id="chkTod"><span>Top of descent</span></label>
+        <select id="selTod" aria-label="Alert distance before top of descent">${optionHtml(core.LIMITS.todDistances, settings.todDistanceNm, (v) => `${v} NM`)}</select></div>
+      <label class="check"><input type="checkbox" id="chkAtcV"><span>ATC on VATSIM</span></label>
+      <label class="check"><input type="checkbox" id="chkAtcI"><span>ATC on IVAO</span></label>
+      <label class="check"><input type="checkbox" id="chkEvery"><span>Alert for every new ATC, not only the first</span></label>
+      <div class="hint" id="alertStatus"></div></div>
+    <div class="row"><select id="selSort" aria-label="Sort by"></select>
       <button class="primary" id="btnScan"></button></div>
-    <div class="row"><div class="seg" id="segView"><button data-v="list">List</button><button data-v="map">Map</button></div>
-      <div class="seg" id="segSub"><button data-v="Aircraft">Aircraft</button><button data-v="ATC">ATC</button></div></div>
-    <div class="row" id="sortRow"><select id="selSort" aria-label="Sort by"></select></div>
-  </section>
-  <div class="status" id="status"></div>
-  <div id="alertbar"></div>
-  <main id="content"></main>`;
+    <div class="status" id="status"></div>
+   </aside>
+   <section class="results">
+    <div class="rtabs"><div class="seg" id="segView"><button data-v="list">List</button><button data-v="map">Map</button></div>
+      <div class="seg" id="segSub"><button data-v="Aircraft">Aircraft</button><button data-v="ATC">ATC</button></div>
+      <div class="opts" id="mapOpts"><label class="check"><input type="checkbox" id="chkRoutes"><span>All routes</span></label>
+        <label class="check"><input type="checkbox" id="chkMapAtc"><span>ATC</span></label></div></div>
+    <main id="content"></main>
+   </section>
+  </div>`;
   $('#selSort').innerHTML = core.SORTS.map((s) => `<option>${s}</option>`).join('');
+
+  // Quick settings: the same values as in Settings
+  const onSlider = (id, key) => {
+    $(id).addEventListener('input', (e) => { setSetting({ [key]: Number(e.target.value) }); syncUi(); });
+    $(id).addEventListener('change', () => rebuild(false));
+  };
+  onSlider('#rngMax', 'maxAircraft');
+  onSlider('#rngRange', 'maxRangeNm');
+  const onCheck = (id, key, alerts) => $(id).addEventListener('change', (e) => { setSetting({ [key]: e.target.checked }); syncUi(); if (alerts) restartAlerts(); });
+  onCheck('#chkAuto', 'autoRefresh');
+  onCheck('#chkTod', 'alertTod', true);
+  onCheck('#chkAtcV', 'alertAtcVatsim', true);
+  onCheck('#chkAtcI', 'alertAtcIvao', true);
+  onCheck('#chkEvery', 'alertEveryAtc', true);
+  $('#selTod').addEventListener('change', (e) => { setSetting({ todDistanceNm: Number(e.target.value) }); restartAlerts(); });
+  $('#chkRoutes').addEventListener('change', (e) => { mapOpts.allRoutes = e.target.checked; if (mapOpts.allRoutes) loadAllRoutes(); drawMap(false); });
+  $('#chkMapAtc').addEventListener('change', (e) => { mapOpts.showAtc = e.target.checked; drawMap(false); });
 
   const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) fn(b.dataset.v); });
   seg('#segRef', setReferenceMode);
@@ -89,8 +125,19 @@ function syncUi() {
   $('#btnScan').disabled = !canLoad() || st.loading;
   $('#btnScan').textContent = st.loading ? 'Loading…' : st.lastUpdated ? 'Refresh' : 'Scan';
   $('#segSub').style.display = settings.viewMode === 'list' ? '' : 'none';
-  $('#sortRow').style.display = settings.viewMode === 'list' && subView === 'Aircraft' ? '' : 'none';
+  $('#mapOpts').style.display = settings.viewMode === 'map' ? '' : 'none';
+  $('#chkRoutes').checked = mapOpts.allRoutes; $('#chkMapAtc').checked = mapOpts.showAtc;
+  $('#selSort').style.display = settings.viewMode === 'list' && subView === 'Aircraft' ? '' : 'none';
   $('#selSort').value = sortOption;
+  $('#rngMax').value = settings.maxAircraft; $('#valMax').textContent = settings.maxAircraft;
+  $('#rngRange').value = settings.maxRangeNm; $('#valRange').textContent = `${settings.maxRangeNm} NM`;
+  $('#chkAuto').checked = settings.autoRefresh;
+  $('#txtAuto').textContent = `Auto refresh (every ${core.formatInterval(settings.autoRefreshSec)})`;
+  $('#chkTod').checked = settings.alertTod; $('#selTod').value = settings.todDistanceNm; $('#selTod').disabled = !settings.alertTod;
+  $('#chkAtcV').checked = settings.alertAtcVatsim; $('#chkAtcI').checked = settings.alertAtcIvao;
+  $('#chkEvery').checked = settings.alertEveryAtc; $('#chkEvery').disabled = !(settings.alertAtcVatsim || settings.alertAtcIvao);
+  $('#alertStatus').textContent = st.alertStatus ?? '';
+  $('#alertStatus').style.display = st.alertStatus ? '' : 'none';
   document.querySelector('#segSub button[data-v="ATC"]').textContent = `ATC${st.lists.controllers.length ? ` (${st.lists.controllers.length})` : ''}`;
   document.querySelector('#segSub button[data-v="Aircraft"]').textContent = `Aircraft${st.lists.rows.length ? ` (${st.lists.rows.length})` : ''}`;
 
@@ -105,8 +152,8 @@ function syncUi() {
   $('#status').innerHTML = status;
 
   const bar = $('#alertbar');
-  if (st.alertStatus || st.soundPlaying) {
-    bar.innerHTML = `<div class="alertbar"><span>${esc(st.alertStatus ?? '')}</span>${st.soundPlaying ? '<button class="primary" id="btnStop">Stop sound</button>' : ''}</div>`;
+  if (st.soundPlaying) {
+    bar.innerHTML = `<div class="alertbar"><span>${esc(st.alertStatus ?? 'Alert')}</span><button class="primary" id="btnStop">Stop sound</button></div>`;
     const stop = $('#btnStop'); if (stop) stop.addEventListener('click', () => audio.stop());
   } else bar.innerHTML = '';
 
@@ -223,6 +270,7 @@ function drawMap(fit) {
     L.marker([own.latitude, own.longitude], { icon: L.divIcon({ className: 'plane', html: planeSvg('#e53935', own.headingDeg), iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 1000 })
       .bindPopup(`<b>${esc(own.callsign)}</b> (you)<br>${esc(own.aircraftType)} · ${esc(core.routeText(own))}`).addTo(layers);
   }
+  if (mapOpts.allRoutes) for (const r of st.lists.rows) routeLine(r.aircraft, '#7e9bb8');
   const sel = st.lists.rows.find((r) => r.aircraft.callsign === st.selected);
   if (sel) routeLine(sel.aircraft, '#fb8c00');
   for (const r of st.lists.rows) {
@@ -232,7 +280,7 @@ function drawMap(fit) {
       .bindPopup(`<b>${esc(a.callsign)}</b> ${esc(a.aircraftType)}<br>${esc(core.routeText(a))}<br>${esc(r.displayName)}<br>${a.altitudeFt.toLocaleString()} ft · ${r.distanceNm === null ? '' : r.distanceNm.toFixed(1) + ' NM'}
         <div class="acts"><button data-pop="route" data-cs="${esc(a.callsign)}">Route</button><button data-pop="use" data-cs="${esc(a.callsign)}">Use as callsign</button></div>`).addTo(layers);
   }
-  for (const r of st.lists.controllers) {
+  for (const r of mapOpts.showAtc ? st.lists.controllers : []) {
     const c = r.controller, ctr = core.controllerCentre(c);
     L.marker([ctr.lat, ctr.lon], { icon: L.divIcon({ className: '', html: `<div class="atc-pin">${esc(c.callsign)}</div>` }) })
       .bindPopup(`<b>${esc(c.callsign)}</b><br>${esc(core.positionLabel(c.position))}${c.frequency === null ? '' : ` · ${c.frequency.toFixed(3)} MHz`}<br>${esc(r.displayName ?? '')}`).addTo(layers);
@@ -243,13 +291,21 @@ function drawMap(fit) {
   }
 }
 
+const routeBusy = new Set();
 async function loadRouteFor(a) {
   if (!a) return;
-  const codes = [a.departure, a.arrival].map((c) => c.trim().toUpperCase()).filter((c) => c && !st.routeAirports[c]);
+  const codes = [a.departure, a.arrival].map((c) => c.trim().toUpperCase()).filter((c) => c && !st.routeAirports[c] && !routeBusy.has(c));
   for (const code of codes) {
+    routeBusy.add(code);
     try { const ap = await net.findAirport(code); if (ap) st.routeAirports[code] = { lat: ap.latitude, lon: ap.longitude }; } catch { /* no route line */ }
+    routeBusy.delete(code);
   }
   if (codes.length && settings.viewMode === 'map') drawMap(false);
+}
+
+/** "All routes": look up the airports of every listed aircraft (each code once). */
+async function loadAllRoutes() {
+  for (const r of st.lists.rows) await loadRouteFor(r.aircraft);
 }
 
 // ---------- Actions ----------
@@ -258,6 +314,7 @@ function rebuild(resolveNames) {
   syncUi(); renderContent();
   if (resolveNames && settings.network === 'IVAO') resolveIvaoNames();
   if (st.lists.ownAircraft) loadRouteFor(st.lists.ownAircraft);
+  if (mapOpts.allRoutes) loadAllRoutes();
 }
 
 function setNetwork(n) {
@@ -436,7 +493,7 @@ function openSettings() {
   const s = settings;
   const html = `
   <div class="group"><h3>Lists</h3>
-    <div class="field"><label>Aircraft shown: <span class="val" data-val="maxAircraft">${s.maxAircraft}</span></label><input type="range" min="5" max="${core.LIMITS.maxAircraft}" step="5" value="${s.maxAircraft}" data-k="maxAircraft"></div>
+    <div class="field"><label>Aircraft shown: <span class="val" data-val="maxAircraft">${s.maxAircraft}</span></label><input type="range" min="1" max="${core.LIMITS.maxAircraft}" step="1" value="${s.maxAircraft}" data-k="maxAircraft"></div>
     <div class="field"><label>Range: <span class="val" data-val="maxRangeNm">${s.maxRangeNm} NM</span></label><input type="range" min="${core.LIMITS.rangeMin}" max="${core.LIMITS.rangeMax}" step="${core.LIMITS.rangeStep}" value="${s.maxRangeNm}" data-k="maxRangeNm"></div>
     <div class="field"><label>Default sort</label><select data-k="defaultSort">${optionHtml(core.SORTS, s.defaultSort)}</select></div></div>
   <div class="group"><h3>Refresh</h3>
