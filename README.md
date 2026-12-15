@@ -2,7 +2,7 @@
 
 A web app (a PWA) that lists the closest VATSIM or IVAO aircraft (and ATC) to your sim aircraft or to an airport, as a list or on a map. Same data sources, settings and alert rules as the Android and Windows apps. The old iPhone (SwiftUI) app and its `.ipa` releases were removed on 2026-12-15; this web version is what runs on iPhone.
 
-`docs\` is published with GitHub Pages at <https://97espi.github.io/FSAircraftRadar-iOS/> (branch `main`, folder `/docs`). Open it in Safari, tap Share > Add to Home Screen.
+`docs\` is published with GitHub Pages at <https://97espi.github.io/FSAircraftRadar/> (branch `main`, folder `/docs`). Open it in Safari, tap Share > Add to Home Screen.
 
 - Lists, map, SimBrief, IVAO names (with your own API key typed in Settings), TOD and ATC alerts.
 - Alerts only work while the page is open with the screen on (a web page cannot run in the background).
