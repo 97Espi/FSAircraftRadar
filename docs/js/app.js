@@ -1,0 +1,546 @@
+import * as core from './core.js';
+import * as net from './net.js';
+import * as audio from './audio.js';
+import { VERSION, CHANGELOG } from './version.js';
+
+const L = window.L;
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SETTINGS_KEY = 'fsar-settings-v1';
+
+// ---------- State ----------
+let settings;
+try { settings = core.mergeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY))); } catch { settings = core.mergeSettings(null); }
+let sortOption = settings.defaultSort;
+let subView = 'Aircraft';
+const st = {
+  loading: false, error: null, lastUpdated: null, simbriefBusy: false,
+  feed: [], controllerFeed: [], airport: null, lists: { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null },
+  ivaoNames: {}, failedNames: new Set(), keyRejected: false, routeAirports: {}, selected: null,
+  alertStatus: null, soundPlaying: false,
+};
+let loadSeq = 0, lastAttempt = 0, started = false;
+
+function save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage full or blocked */ } }
+function setSetting(patch) { settings = { ...settings, ...patch }; save(); applyTheme(); }
+function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
+
+function toast(text, ms = 4000) {
+  const t = $('#toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+const canLoad = () => (settings.referenceMode === 'callsign' ? !!settings.callsign : settings.airportIcao.length === 4);
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+// ---------- Layout ----------
+function buildShell() {
+  $('#app').innerHTML = `
+  <header class="top"><h1>FS Aircraft Radar</h1>
+    <button class="icon-btn" id="btnAbout" aria-label="About">ⓘ</button>
+    <button class="icon-btn" id="btnSettings" aria-label="Settings">⚙</button></header>
+  <div id="tip"></div>
+  <section class="controls">
+    <div class="row"><div class="seg" id="segRef"><button data-v="callsign">Callsign</button><button data-v="airport">Closest Airport</button></div></div>
+    <div class="row"><input type="text" id="inRef" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="ghost" id="btnSimbrief">SimBrief</button></div>
+    <div class="row"><div class="seg" id="segNet"><button data-v="VATSIM">VATSIM</button><button data-v="IVAO">IVAO</button></div>
+      <button class="primary" id="btnScan"></button></div>
+    <div class="row"><div class="seg" id="segView"><button data-v="list">List</button><button data-v="map">Map</button></div>
+      <div class="seg" id="segSub"><button data-v="Aircraft">Aircraft</button><button data-v="ATC">ATC</button></div></div>
+    <div class="row" id="sortRow"><select id="selSort" aria-label="Sort by"></select></div>
+  </section>
+  <div class="status" id="status"></div>
+  <div id="alertbar"></div>
+  <main id="content"></main>`;
+  $('#selSort').innerHTML = core.SORTS.map((s) => `<option>${s}</option>`).join('');
+
+  const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) fn(b.dataset.v); });
+  seg('#segRef', setReferenceMode);
+  seg('#segNet', setNetwork);
+  seg('#segView', (v) => { setSetting({ viewMode: v }); syncUi(); renderContent(); });
+  seg('#segSub', (v) => { subView = v; syncUi(); renderContent(); });
+  $('#selSort').addEventListener('change', (e) => { sortOption = e.target.value; rebuild(false); });
+  $('#btnScan').addEventListener('click', () => { audio.unlockAudio(); st.lastUpdated ? refresh() : loadWithAutoSimbrief(); });
+  $('#btnSimbrief').addEventListener('click', () => fetchCallsignFromSimbrief(false));
+  $('#inRef').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); } });
+  $('#inRef').addEventListener('change', (e) => {
+    if (settings.referenceMode === 'callsign') { setSetting({ callsign: core.normalizeCallsign(e.target.value) }); }
+    else setSetting({ airportIcao: core.normalizeIcao(e.target.value) });
+    st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+    syncUi();
+    if (canLoad()) refresh(); else renderContent();
+    restartAlerts();
+  });
+  $('#btnSettings').addEventListener('click', openSettings);
+  $('#btnAbout').addEventListener('click', openAbout);
+}
+
+function syncUi() {
+  const pressed = (id, v) => document.querySelectorAll(`${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  pressed('#segRef', settings.referenceMode); pressed('#segNet', settings.network); pressed('#segView', settings.viewMode); pressed('#segSub', subView);
+  const inp = $('#inRef'), cs = settings.referenceMode === 'callsign';
+  if (document.activeElement !== inp) inp.value = cs ? settings.callsign : settings.airportIcao;
+  inp.placeholder = cs ? 'Your callsign (e.g. PAL123)' : 'Airport ICAO code (e.g. RPLL)';
+  inp.maxLength = cs ? 12 : 4;
+  $('#btnSimbrief').hidden = !cs; $('#btnSimbrief').disabled = st.simbriefBusy;
+  $('#btnSimbrief').textContent = st.simbriefBusy ? 'Fetching…' : 'From SimBrief';
+  $('#btnScan').disabled = !canLoad() || st.loading;
+  $('#btnScan').textContent = st.loading ? 'Loading…' : st.lastUpdated ? 'Refresh' : 'Scan';
+  $('#segSub').style.display = settings.viewMode === 'list' ? '' : 'none';
+  $('#sortRow').style.display = settings.viewMode === 'list' && subView === 'Aircraft' ? '' : 'none';
+  $('#selSort').value = sortOption;
+  document.querySelector('#segSub button[data-v="ATC"]').textContent = `ATC${st.lists.controllers.length ? ` (${st.lists.controllers.length})` : ''}`;
+  document.querySelector('#segSub button[data-v="Aircraft"]').textContent = `Aircraft${st.lists.rows.length ? ` (${st.lists.rows.length})` : ''}`;
+
+  let status = '';
+  if (st.loading) status = '<span class="spinner"></span>Loading…';
+  if (st.error) status = `<span class="err">${esc(st.error)}</span>`;
+  else if (st.lastUpdated && !st.loading) {
+    const t = st.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const ref = st.lists.source === 'ownAircraft' ? `around ${esc(settings.callsign)}` : st.lists.source === 'airport' ? `around ${esc(st.airport?.icao)} ${esc(st.airport?.name)}` : '';
+    status = `Updated ${t} ${ref}`;
+  }
+  $('#status').innerHTML = status;
+
+  const bar = $('#alertbar');
+  if (st.alertStatus || st.soundPlaying) {
+    bar.innerHTML = `<div class="alertbar"><span>${esc(st.alertStatus ?? '')}</span>${st.soundPlaying ? '<button class="primary" id="btnStop">Stop sound</button>' : ''}</div>`;
+    const stop = $('#btnStop'); if (stop) stop.addEventListener('click', () => audio.stop());
+  } else bar.innerHTML = '';
+
+  const tip = $('#tip');
+  if (isIos && !standalone && !localStorage.getItem('fsar-tip-hidden')) {
+    tip.innerHTML = `<div class="tip"><span>Install: tap the Share button in Safari, then “Add to Home Screen”.</span><button class="ghost" id="btnTip">OK</button></div>`;
+    $('#btnTip').addEventListener('click', () => { localStorage.setItem('fsar-tip-hidden', '1'); tip.innerHTML = ''; });
+  } else tip.innerHTML = '';
+}
+
+// ---------- Content ----------
+let map = null, layers = null, mapKey = '';
+
+function renderContent() {
+  const c = $('#content');
+  const mapView = settings.viewMode === 'map';
+  c.classList.toggle('map', mapView);
+  if (mapView) { renderMap(); return; }
+  if (map) { map.remove(); map = null; layers = null; mapKey = ''; }
+  const body = (subView === 'Aircraft' ? aircraftHtml() : atcHtml());
+  c.innerHTML = body;
+  c.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', onAction));
+}
+
+function emptyText() {
+  if (!canLoad()) return settings.referenceMode === 'callsign' ? 'Enter your callsign, then tap Scan.' : 'Enter an airport ICAO code, then tap Scan.';
+  if (st.loading && !st.lastUpdated) return '';
+  if (!st.lastUpdated) return 'Tap Scan.';
+  if (settings.referenceMode === 'callsign' && st.lists.source !== 'ownAircraft') return `${esc(settings.callsign)} is not online on ${settings.network}.`;
+  return `Nothing within ${settings.maxRangeNm} NM.`;
+}
+
+function aircraftHtml() {
+  if (!st.lists.rows.length) return `<div class="empty">${emptyText()}</div>`;
+  return st.lists.rows.map((r) => {
+    const a = r.aircraft;
+    const dist = r.distanceNm === null ? '' : `${r.distanceNm.toFixed(1)} NM`;
+    return `<div class="card"><div class="l1"><span class="cs">${esc(a.callsign)}</span><span class="dist">${dist}</span></div>
+      <div class="sub">${esc(a.aircraftType || '—')} · ${esc(core.routeText(a))}</div>
+      <div class="sub">${esc(r.displayName)}</div>
+      <div class="sub">${a.altitudeFt.toLocaleString()} ft${a.groundSpeedKt !== null ? ` · ${a.groundSpeedKt} kt` : ''} · hdg ${String(a.headingDeg).padStart(3, '0')}°</div>
+      <div class="acts"><button class="ghost" data-act="use" data-cs="${esc(a.callsign)}">Use as my callsign</button></div></div>`;
+  }).join('');
+}
+
+function atcHtml() {
+  if (!st.lists.controllers.length) {
+    if (st.lastUpdated && st.lists.reference && !st.controllersAvailable) return '<div class="empty">The controller list could not be loaded.</div>';
+    return `<div class="empty">${st.lists.reference ? `No ATC within ${settings.maxRangeNm} NM.` : emptyText()}</div>`;
+  }
+  return st.lists.controllers.map((r, i) => {
+    const c = r.controller;
+    const f = c.frequency === null ? '' : `${c.frequency.toFixed(3)} MHz`;
+    return `<div class="card"><div class="l1"><span class="cs">${esc(c.callsign)}</span><span class="dist">${r.distanceNm.toFixed(1)} NM</span></div>
+      <div class="sub">${esc(core.positionLabel(c.position))}${f ? ` · ${f}` : ''}</div>
+      <div class="sub">${esc(r.displayName ?? '')}</div>
+      <div class="acts"><button class="ghost" data-act="listen" data-i="${i}">Listen</button></div></div>`;
+  }).join('');
+}
+
+function onAction(e) {
+  const b = e.currentTarget, act = b.dataset.act;
+  if (act === 'use') { useAsCallsign(b.dataset.cs); }
+  if (act === 'listen') {
+    const c = st.lists.controllers[Number(b.dataset.i)]?.controller; if (!c) return;
+    const info = core.listenInfo(settings.network, c.callsign, c.frequency);
+    if (info.url) window.open(info.url, '_blank', 'noopener');
+    sheet('Listen', `<div class="group"><div class="field"><div>${esc(info.message)}</div></div></div>`);
+  }
+}
+
+// ---------- Map ----------
+const planeSvg = (color, rot) => `<svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path fill="${color}" stroke="#000" stroke-width=".6" d="M12 1.5l1.7 7.3 8.3 4.7v2.2l-8.3-2.4-.5 5 2.3 1.7v1.6L12 20l-3.5 1.6v-1.6l2.3-1.7-.5-5L2 15.7v-2.2l8.3-4.7z"/></svg>`;
+
+function renderMap() {
+  const c = $('#content');
+  if (!map) {
+    c.innerHTML = '<div id="map"></div>';
+    map = L.map('map', { zoomControl: true, attributionControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+    layers = L.layerGroup().addTo(map);
+    map.setView([14.5, 121], 6);
+    map.on('popupopen', (ev) => {
+      ev.popup.getElement().querySelectorAll('[data-pop]').forEach((b) => b.addEventListener('click', () => {
+        if (b.dataset.pop === 'use') { map.closePopup(); useAsCallsign(b.dataset.cs); }
+        if (b.dataset.pop === 'route') { st.selected = b.dataset.cs; loadRouteFor(st.lists.rows.find((r) => r.aircraft.callsign === st.selected)?.aircraft); drawMap(false); }
+      }));
+    });
+  }
+  drawMap(true);
+  setTimeout(() => map && map.invalidateSize(), 50);
+}
+
+function routeLine(a, color) {
+  const dep = st.routeAirports[a.departure], arr = st.routeAirports[a.arrival];
+  if (!dep || !arr) return;
+  const pts = core.greatCircle(dep.lat, dep.lon, arr.lat, arr.lon).map((p) => [p.lat, p.lon]);
+  L.polyline(pts, { color, weight: 3, opacity: 0.8 }).addTo(layers);
+}
+
+function drawMap(fit) {
+  if (!map) return;
+  layers.clearLayers();
+  const ref = st.lists.reference;
+  let rangeCircle = null;
+  const key = `${settings.callsign}|${settings.airportIcao}|${settings.referenceMode}|${settings.maxRangeNm}`;
+  if (ref) {
+    rangeCircle = L.circle([ref.lat, ref.lon], { radius: settings.maxRangeNm * 1852, color: '#1b79d1', weight: 1, fillOpacity: 0.04 }).addTo(layers);
+    if (st.lists.source === 'airport') L.marker([ref.lat, ref.lon], { icon: L.divIcon({ className: '', html: `<div class="ap-pin">${esc(st.airport?.icao)}</div>` }) }).addTo(layers);
+  }
+  const own = st.lists.ownAircraft;
+  if (own) {
+    routeLine(own, '#d32f2f');
+    L.marker([own.latitude, own.longitude], { icon: L.divIcon({ className: 'plane', html: planeSvg('#e53935', own.headingDeg), iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 1000 })
+      .bindPopup(`<b>${esc(own.callsign)}</b> (you)<br>${esc(own.aircraftType)} · ${esc(core.routeText(own))}`).addTo(layers);
+  }
+  const sel = st.lists.rows.find((r) => r.aircraft.callsign === st.selected);
+  if (sel) routeLine(sel.aircraft, '#fb8c00');
+  for (const r of st.lists.rows) {
+    const a = r.aircraft;
+    const color = a.callsign === st.selected ? '#fb8c00' : '#1b79d1';
+    L.marker([a.latitude, a.longitude], { icon: L.divIcon({ className: 'plane', html: planeSvg(color, a.headingDeg), iconSize: [28, 28], iconAnchor: [14, 14] }) })
+      .bindPopup(`<b>${esc(a.callsign)}</b> ${esc(a.aircraftType)}<br>${esc(core.routeText(a))}<br>${esc(r.displayName)}<br>${a.altitudeFt.toLocaleString()} ft · ${r.distanceNm === null ? '' : r.distanceNm.toFixed(1) + ' NM'}
+        <div class="acts"><button data-pop="route" data-cs="${esc(a.callsign)}">Route</button><button data-pop="use" data-cs="${esc(a.callsign)}">Use as callsign</button></div>`).addTo(layers);
+  }
+  for (const r of st.lists.controllers) {
+    const c = r.controller, ctr = core.controllerCentre(c);
+    L.marker([ctr.lat, ctr.lon], { icon: L.divIcon({ className: '', html: `<div class="atc-pin">${esc(c.callsign)}</div>` }) })
+      .bindPopup(`<b>${esc(c.callsign)}</b><br>${esc(core.positionLabel(c.position))}${c.frequency === null ? '' : ` · ${c.frequency.toFixed(3)} MHz`}<br>${esc(r.displayName ?? '')}`).addTo(layers);
+  }
+  if (fit && rangeCircle && key !== mapKey) {
+    mapKey = key;
+    map.fitBounds(rangeCircle.getBounds(), { padding: [10, 10] });
+  }
+}
+
+async function loadRouteFor(a) {
+  if (!a) return;
+  const codes = [a.departure, a.arrival].map((c) => c.trim().toUpperCase()).filter((c) => c && !st.routeAirports[c]);
+  for (const code of codes) {
+    try { const ap = await net.findAirport(code); if (ap) st.routeAirports[code] = { lat: ap.latitude, lon: ap.longitude }; } catch { /* no route line */ }
+  }
+  if (codes.length && settings.viewMode === 'map') drawMap(false);
+}
+
+// ---------- Actions ----------
+function rebuild(resolveNames) {
+  st.lists = core.buildLists({ ...settings, sort: sortOption }, st.feed, st.controllerFeed, st.airport, st.ivaoNames);
+  syncUi(); renderContent();
+  if (resolveNames && settings.network === 'IVAO') resolveIvaoNames();
+  if (st.lists.ownAircraft) loadRouteFor(st.lists.ownAircraft);
+}
+
+function setNetwork(n) {
+  if (n === settings.network) return;
+  setSetting({ network: n });
+  st.feed = []; st.controllerFeed = []; st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+  st.error = null; st.lastUpdated = null; st.selected = null;
+  syncUi(); renderContent();
+  if (canLoad()) refresh();
+  restartAlerts();
+}
+
+function setReferenceMode(m) {
+  if (m === settings.referenceMode) return;
+  loadSeq++; st.loading = false; st.simbriefBusy = false;
+  setSetting({ referenceMode: m });
+  st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+  st.airport = null; st.error = null; st.lastUpdated = null;
+  syncUi(); renderContent();
+  loadWithAutoSimbrief();
+}
+
+function useAsCallsign(cs) {
+  const callsign = core.normalizeCallsign(cs);
+  if (!callsign) return;
+  loadSeq++; st.simbriefBusy = false;
+  setSetting({ callsign, referenceMode: 'callsign' });
+  st.airport = null; st.selected = null;
+  rebuild(true); toast(`Callsign set to ${callsign}`);
+  restartAlerts();
+}
+
+function loadWithAutoSimbrief() {
+  if (settings.referenceMode === 'callsign' && core.autoFetchSimbrief(settings) && settings.simbriefId.trim()) fetchCallsignFromSimbrief(true);
+  else refresh();
+}
+
+async function fetchCallsignFromSimbrief(auto) {
+  const id = settings.simbriefId.trim();
+  if (!id) { if (!auto) toast('Enter your SimBrief username or Pilot ID in Settings first.'); else refresh(); return; }
+  st.simbriefBusy = true; syncUi();
+  try {
+    const cs = await net.fetchSimbriefCallsign(id);
+    const changed = cs !== settings.callsign;
+    setSetting({ callsign: cs }); st.simbriefBusy = false;
+    if (!auto || changed) toast(`Callsign set to ${cs}`);
+    syncUi(); refresh(); restartAlerts();
+  } catch (e) {
+    st.simbriefBusy = false;
+    if (!auto) toast(e.message || 'SimBrief failed');
+    syncUi(); if (auto) refresh();
+  }
+}
+
+async function refresh() {
+  if (!canLoad()) return;
+  const seq = ++loadSeq;
+  st.loading = true; st.error = null; lastAttempt = Date.now(); syncUi();
+  const s = settings;
+  try {
+    let found = null;
+    if (s.referenceMode === 'airport') {
+      found = await net.findAirport(s.airportIcao);
+      if (!found) throw new Error(`Unknown airport code ${s.airportIcao}.`);
+    }
+    const snap = await net.fetchFeed(s.network);
+    if (seq !== loadSeq) return;
+    st.feed = snap.aircraft; st.controllerFeed = snap.controllers; st.controllersAvailable = snap.controllersAvailable;
+    st.airport = found; st.lastUpdated = new Date(); st.loading = false;
+    rebuild(true);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    st.loading = false; st.error = e.message || 'Could not load';
+    syncUi();
+  }
+}
+
+async function resolveIvaoNames() {
+  const key = settings.ivaoApiKey.trim();
+  if (!key || st.keyRejected) return;
+  const wanted = [...st.lists.rows.map((r) => [r.aircraft.userId, r.aircraft.sessionId]), ...st.lists.controllers.map((r) => [r.controller.userId, r.controller.sessionId])];
+  const seen = new Set(), todo = [];
+  for (const [uid, sid] of wanted) {
+    if (!uid || st.ivaoNames[uid] || st.failedNames.has(uid) || seen.has(uid)) continue;
+    seen.add(uid); todo.push([uid, sid]);
+  }
+  if (!todo.length) return;
+  let found = false;
+  for (let i = 0; i < todo.length && !st.keyRejected; i += 4) {
+    const results = await Promise.all(todo.slice(i, i + 4).map(async ([uid, sid]) => {
+      try { return [uid, await net.fetchIvaoName(uid, sid, key), false]; }
+      catch (e) { return [uid, null, e instanceof net.IvaoAuthError]; }
+    }));
+    for (const [uid, name, rejected] of results) {
+      if (rejected) st.keyRejected = true;
+      if (name) { st.ivaoNames[uid] = name; found = true; } else if (!rejected) st.failedNames.add(uid);
+    }
+  }
+  if (st.keyRejected) toast("IVAO rejected the API key, so names can't be looked up.");
+  if (found) rebuild(false);
+}
+
+// ---------- Auto refresh ----------
+setInterval(() => {
+  if (!started || !settings.autoRefresh || !canLoad() || st.loading || document.hidden) return;
+  const every = Math.min(Math.max(settings.autoRefreshSec, core.LIMITS.refreshMin), core.LIMITS.refreshMax) * 1000;
+  if (Date.now() - lastAttempt >= every) refresh();
+}, 2000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (started && canLoad() && !st.loading && Date.now() - lastAttempt > 10000) refresh();
+  updateWakeLock();
+});
+
+// ---------- Alerts (TOD, ATC): they run while the page is open ----------
+const coordinator = new core.AlertCoordinator({
+  fetchFeed: (n) => net.fetchFeed(n), findAirport: (i) => net.findAirport(i), fetchSimbriefPlan: (id) => net.fetchSimbriefPlan(id),
+});
+let alertRun = 0;
+audio.onPlayingChanged((p) => { st.soundPlaying = p; syncUi(); });
+
+function restartAlerts() {
+  alertRun++;
+  const run = alertRun;
+  coordinator.resetAll();
+  updateWakeLock();
+  if (!core.settingsAlertsWanted(settings)) { st.alertStatus = null; syncUi(); return; }
+  audio.askNotificationPermission();
+  (async () => {
+    while (run === alertRun) {
+      let result;
+      try { result = await coordinator.check(settings); } catch { result = { alerts: [], status: 'Alerts: could not check', nextSeconds: 60 }; }
+      if (run !== alertRun) return;
+      st.alertStatus = result.status; syncUi();
+      for (const a of result.alerts) fire(a);
+      await new Promise((r) => setTimeout(r, result.nextSeconds * 1000));
+    }
+  })();
+}
+
+function fire(alert) {
+  if (alert.type === 'tod') {
+    const text = alert.distanceNm > 0 ? `About ${Math.round(alert.distanceNm)} NM to your top of descent (to ${alert.destination}).` : `You are at your top of descent (to ${alert.destination}).`;
+    audio.play(settings.todSound, 'tod'); audio.notify('Top of descent', text); toast('Top of descent: ' + text, 10000);
+  } else {
+    const names = alert.controllers.map((r) => r.controller.callsign + (r.controller.frequency === null ? '' : ` ${r.controller.frequency.toFixed(3)}`)).join(', ');
+    audio.play(settings.atcSound, 'atc'); audio.notify(`${alert.network} ATC online`, names); toast(`${alert.network} ATC: ${names}`, 10000);
+  }
+}
+
+function updateWakeLock() { audio.keepAwake(settings.keepAwake && core.settingsAlertsWanted(settings) && !document.hidden); }
+
+// ---------- Sheets: Settings, About, Version changes ----------
+function sheet(title, html, onClose) {
+  const s = $('#sheet');
+  s.innerHTML = `<div class="bar"><h2>${esc(title)}</h2><button class="icon-btn" id="sheetClose" aria-label="Close">✕</button></div><div class="body">${html}</div>`;
+  s.hidden = false; s.scrollTop = 0;
+  const close = () => { s.hidden = true; s.innerHTML = ''; if (onClose) onClose(); };
+  $('#sheetClose').addEventListener('click', close);
+  return { el: s, close };
+}
+
+const optionHtml = (list, cur, label = (x) => x) => list.map((v) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label(v))}</option>`).join('');
+
+function soundFields(prefix, snd, label) {
+  return `<div class="field"><label>${label} sound</label>
+    <select data-k="${prefix}.kind"><option value="builtIn"${snd.kind === 'builtIn' ? ' selected' : ''}>Built-in</option><option value="tone"${snd.kind === 'tone' ? ' selected' : ''}>Tone (Hz)</option></select></div>
+    <div class="field" ${snd.kind === 'tone' ? '' : 'hidden'} data-tone="${prefix}"><label>Tone: <span class="val">${snd.toneHz} Hz</span></label>
+      <input type="range" min="${core.LIMITS.minTone}" max="${core.LIMITS.maxTone}" step="10" value="${snd.toneHz}" data-k="${prefix}.toneHz"></div>
+    <div class="field"><label>Repeat</label><select data-k="${prefix}.times">${optionHtml(core.LIMITS.soundTimes, snd.times, core.soundTimesLabel)}</select></div>
+    <div class="field"><button class="ghost" data-test="${prefix}">Test ${label} sound</button></div>`;
+}
+
+function openSettings() {
+  const s = settings;
+  const html = `
+  <div class="group"><h3>Lists</h3>
+    <div class="field"><label>Aircraft shown: <span class="val" data-val="maxAircraft">${s.maxAircraft}</span></label><input type="range" min="5" max="${core.LIMITS.maxAircraft}" step="5" value="${s.maxAircraft}" data-k="maxAircraft"></div>
+    <div class="field"><label>Range: <span class="val" data-val="maxRangeNm">${s.maxRangeNm} NM</span></label><input type="range" min="${core.LIMITS.rangeMin}" max="${core.LIMITS.rangeMax}" step="${core.LIMITS.rangeStep}" value="${s.maxRangeNm}" data-k="maxRangeNm"></div>
+    <div class="field"><label>Default sort</label><select data-k="defaultSort">${optionHtml(core.SORTS, s.defaultSort)}</select></div></div>
+  <div class="group"><h3>Refresh</h3>
+    <div class="field inline"><label>Auto refresh</label><input type="checkbox" data-k="autoRefresh" ${s.autoRefresh ? 'checked' : ''}></div>
+    <div class="field"><label>Every: <span class="val" data-val="autoRefreshSec">${core.formatInterval(s.autoRefreshSec)}</span></label><input type="range" min="${core.LIMITS.refreshMin}" max="${core.LIMITS.refreshMax}" step="${core.LIMITS.refreshStep}" value="${s.autoRefreshSec}" data-k="autoRefreshSec"></div></div>
+  <div class="group"><h3>SimBrief</h3>
+    <div class="field"><label>Username or Pilot ID</label><input type="text" data-k="simbriefId" value="${esc(s.simbriefId)}" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="hint">Used to fetch your callsign and flight plan (for the top-of-descent alert).</div></div>
+    <div class="field inline"><label>Fetch callsign at start</label><input type="checkbox" data-k="autoSimbrief" ${core.autoFetchSimbrief(s) ? 'checked' : ''}></div></div>
+  <div class="group"><h3>IVAO</h3>
+    <div class="field"><label>API key (optional)</label><input type="text" data-k="ivaoApiKey" value="${esc(s.ivaoApiKey)}" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="hint">Only for pilot names on IVAO. Kept on this phone only. This web version has no built-in key, because a key in a public page could be read by anyone.</div></div></div>
+  <div class="group"><h3>Alerts (while this page is open)</h3>
+    <div class="field inline"><label>Top of descent</label><input type="checkbox" data-k="alertTod" ${s.alertTod ? 'checked' : ''}></div>
+    <div class="field"><label>Alert distance before TOD</label><select data-k="todDistanceNm">${optionHtml(core.LIMITS.todDistances, s.todDistanceNm, (v) => `${v} NM`)}</select></div>
+    <div class="field inline"><label>VATSIM ATC online</label><input type="checkbox" data-k="alertAtcVatsim" ${s.alertAtcVatsim ? 'checked' : ''}></div>
+    <div class="field inline"><label>IVAO ATC online</label><input type="checkbox" data-k="alertAtcIvao" ${s.alertAtcIvao ? 'checked' : ''}></div>
+    <div class="field inline"><label>Every new controller</label><input type="checkbox" data-k="alertEveryAtc" ${s.alertEveryAtc ? 'checked' : ''}></div>
+    <div class="field inline"><label>Keep the screen on</label><input type="checkbox" data-k="keepAwake" ${s.keepAwake ? 'checked' : ''}></div>
+    <div class="field"><div class="hint">A web page cannot run with the screen off or the page closed. Keep it open (screen on) while you fly. Alerts need your callsign.</div></div>
+    ${soundFields('todSound', s.todSound, 'TOD')}${soundFields('atcSound', s.atcSound, 'ATC')}</div>
+  <div class="group"><h3>Appearance</h3>
+    <div class="field"><label>Theme</label><select data-k="theme"><option value="system"${s.theme === 'system' ? ' selected' : ''}>Follow phone's theme</option><option value="light"${s.theme === 'light' ? ' selected' : ''}>Light</option><option value="dark"${s.theme === 'dark' ? ' selected' : ''}>Dark</option></select></div></div>
+  <div class="group"><h3>About</h3>
+    <div class="field"><button class="ghost" id="btnAbout2">About FS Aircraft Radar</button></div></div>`;
+  const sh = sheet('Settings', html, () => { syncUi(); rebuild(false); restartAlerts(); });
+  const el = sh.el;
+  const labels = { maxRangeNm: (v) => `${v} NM`, autoRefreshSec: (v) => core.formatInterval(Number(v)) };
+  el.querySelectorAll('[data-k]').forEach((inp) => {
+    const handler = () => {
+      const k = inp.dataset.k;
+      let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'range' || inp.tagName === 'SELECT' && /^\d+$/.test(inp.value) ? Number(inp.value) : inp.value;
+      if (k === 'ivaoApiKey' || k === 'simbriefId') v = String(v).trim();
+      if (k.includes('.')) {
+        const [group, field] = k.split('.');
+        setSetting({ [group]: { ...settings[group], [field]: v } });
+        if (field === 'kind') { const t = el.querySelector(`[data-tone="${group}"]`); if (t) t.hidden = v !== 'tone'; }
+        if (field === 'toneHz') inp.previousElementSibling.querySelector('.val').textContent = `${v} Hz`;
+      } else setSetting({ [k]: v });
+      if (k === 'ivaoApiKey') { st.keyRejected = false; st.failedNames.clear(); }
+      if (k === 'maxAircraft' || k === 'maxRangeNm' || k === 'autoRefreshSec') { const out = el.querySelector(`[data-val="${k}"]`); if (out) out.textContent = (labels[k] ?? String)(v); }
+      if (k === 'defaultSort') sortOption = v;
+    };
+    inp.addEventListener(inp.type === 'range' ? 'input' : 'change', handler);
+  });
+  el.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', () => {
+    const p = b.dataset.test; audio.play({ ...settings[p], times: 1 }, p === 'todSound' ? 'tod' : 'atc');
+  }));
+  $('#btnAbout2').addEventListener('click', openAbout);
+}
+
+function openAbout() {
+  const html = `<div class="group"><div class="field"><div style="font-size:20px;font-weight:700">FS Aircraft Radar</div>
+    <div>Version ${VERSION}</div><div class="hint">Created by 97Espi</div></div>
+    <div class="field"><div class="hint">The closest VATSIM or IVAO aircraft and ATC to your sim aircraft or an airport.</div></div>
+    <div class="field" id="updField"><div class="hint">Checking for a newer version…</div></div>
+    <div class="field"><button class="ghost" id="btnChanges">Version changes</button></div></div>`;
+  const sh = sheet('About', html);
+  $('#btnChanges').addEventListener('click', () => openChanges(CHANGELOG));
+  checkForUpdate().then((r) => {
+    const f = $('#updField'); if (!f || sh.el.hidden) return;
+    if (r.state === 'newer') { f.innerHTML = `<div>Version ${esc(r.latest)} is available.</div><button class="primary" id="btnReload">Update now</button>`; $('#btnReload').addEventListener('click', reloadLatest); }
+    else if (r.state === 'same') f.innerHTML = '<div class="hint">You have the latest version.</div>';
+    else f.innerHTML = '<div class="hint">Could not check for updates.</div>';
+  });
+}
+
+function openChanges(entries) {
+  sheet('Version changes', `<div class="group ver">${entries.map((e) => `<h4>v${esc(e.version)} · ${esc(e.date)}</h4><ul class="log">${e.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`).join('')}</div>`);
+}
+
+/** The web app updates itself on the next open; this just looks at the published version file. */
+async function checkForUpdate() {
+  try {
+    const r = await fetch(`js/version.js?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return { state: 'error' };
+    const m = /VERSION\s*=\s*'(\d+\.\d+\.\d+)'/.exec(await r.text());
+    if (!m) return { state: 'error' };
+    return core.isNewer(m[1], VERSION) ? { state: 'newer', latest: m[1] } : { state: 'same', latest: m[1] };
+  } catch { return { state: 'error' }; }
+}
+
+async function reloadLatest() {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations();
+    for (const r of regs ?? []) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch { /* reload anyway */ }
+  location.reload();
+}
+
+// ---------- Start ----------
+applyTheme();
+buildShell();
+syncUi();
+renderContent();
+
+if (settings.lastSeenVersion !== VERSION) {
+  const entries = CHANGELOG.filter((e) => settings.lastSeenVersion === null ? e.version === VERSION : core.isNewer(e.version, settings.lastSeenVersion));
+  setSetting({ lastSeenVersion: VERSION });
+  if (entries.length && settings.callsign === '') { /* first run: no pop-up, About has the list */ }
+  else if (entries.length) openChanges(entries);
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+started = true;
+loadWithAutoSimbrief();
+restartAlerts();

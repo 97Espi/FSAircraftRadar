@@ -3,6 +3,8 @@ name: Build iOS
 on:
   push:
     branches: [main]
+    # The web version (docs\, webtests\) is not part of the iPhone app build.
+    paths-ignore: ['docs/**', 'webtests/**', '.github/workflows/web-tests.yml']
   workflow_dispatch:
 
 permissions:
