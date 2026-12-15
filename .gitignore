@@ -6,3 +6,5 @@ Payload/
 .DS_Store
 xcuserdata/
 DerivedData/
+build-test/
+test.log

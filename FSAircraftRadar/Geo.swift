@@ -13,6 +13,18 @@ enum Geo {
         return 2 * earthRadiusNm * asin(min(1.0, a.squareRoot()))
     }
 
+    /// The point `distanceNm` away from (lat, lon) along the initial `bearing` in degrees (great circle).
+    static func destination(lat: Double, lon: Double, bearing: Double, distanceNm: Double) -> Coord {
+        let delta = distanceNm / earthRadiusNm
+        let theta = bearing * .pi / 180
+        let phi1 = lat * .pi / 180
+        let lambda1 = lon * .pi / 180
+        let phi2 = asin(sin(phi1) * cos(delta) + cos(phi1) * sin(delta) * cos(theta))
+        let lambda2 = lambda1 + atan2(sin(theta) * sin(delta) * cos(phi1), cos(delta) - sin(phi1) * sin(phi2))
+        let outLon = (lambda2 * 180 / .pi + 540).truncatingRemainder(dividingBy: 360) - 180
+        return Coord(lat: phi2 * 180 / .pi, lon: outLon)
+    }
+
     /// Points along the great circle between two positions, `steps` + 1 of them including both ends.
     static func greatCircle(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double, steps: Int = 48) -> [Coord] {
         let start = Coord(lat: lat1, lon: lon1)

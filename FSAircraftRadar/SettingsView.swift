@@ -74,6 +74,22 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Alerts") {
+                Toggle("Top of descent (TOD)", isOn: $model.settings.alertTod)
+                Picker("Sound it", selection: $model.settings.todDistanceNm) {
+                    ForEach(todDistancesNm, id: \.self) { Text("\($0) NM before TOD").tag($0) }
+                }
+                Toggle("VATSIM ATC", isOn: $model.settings.alertAtcVatsim)
+                Toggle("IVAO ATC", isOn: $model.settings.alertAtcIvao)
+                Toggle("Every new controller", isOn: $model.settings.alertEveryAtc)
+                Text("Alerts are for the callsign on the main page. TOD uses your SimBrief plan when it is for this callsign, otherwise it is estimated as 3 NM for every 1,000 ft to lose. ATC sounds when a controller comes online within your maximum range (by default only when none was in range before). iPhone limit: alerts only work while the app is open on screen (iOS does not let it keep checking with the screen off).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            soundSection("Top of descent sound", kind: .topOfDescent, sound: $model.settings.todSound)
+            soundSection("ATC sound", kind: .atc, sound: $model.settings.atcSound)
+
             Section("Theme") {
                 Picker("Theme", selection: $model.settings.themeMode) {
                     ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
@@ -94,11 +110,40 @@ struct SettingsView: View {
             Section("About") {
                 Text("FS Aircraft Radar").font(.body)
                 Text("Version \(model.currentVersion)")
-                Text("Created by 97Espi")
+                Link("Created by 97Espi", destination: URL(string: "https://www.youtube.com/@97espi")!)
                 Button("Version changes") { model.showFullChangelog() }
             }
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func soundSection(_ title: String, kind: AlertKind, sound: Binding<AlertSoundSetting>) -> some View {
+        Section(title) {
+            Picker("Sound", selection: sound.kind) {
+                ForEach(SoundKind.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if sound.wrappedValue.kind == .tone {
+                VStack(alignment: .leading) {
+                    Text("Pitch: \(sound.wrappedValue.toneHz) Hz (\(minToneHz)–\(maxToneHz))")
+                    Slider(
+                        value: Binding(
+                            get: { Double(sound.wrappedValue.toneHz) },
+                            set: { sound.wrappedValue.toneHz = Int($0.rounded()) }
+                        ),
+                        in: Double(minToneHz)...Double(maxToneHz), step: 10
+                    )
+                }
+            }
+            Picker("Plays", selection: sound.times) {
+                ForEach(soundTimesChoices, id: \.self) { Text(soundTimesLabel($0)).tag($0) }
+            }
+            Button("Test sound") { model.testSound(kind) }
+            if model.alertSoundPlaying {
+                Button("Stop alert sound", role: .destructive) { model.stopAlertSound() }
+            }
+        }
     }
 }

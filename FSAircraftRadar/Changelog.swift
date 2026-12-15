@@ -11,6 +11,16 @@ struct ChangelogEntry: Identifiable {
 enum Changelog {
     static let entries: [ChangelogEntry] = [
         ChangelogEntry(
+            version: "1.1.0", date: "2026-12-15",
+            changes: [
+                "Rebuilt on the current Android app (v1.7.0): the same alerts, sounds and own-route map.",
+                "Alerts for your callsign: top of descent (10 to 100 NM before it) and a different sound when a VATSIM or IVAO controller comes into range, with switches on the main page and in Settings. On iPhone they only work while the app is open on screen.",
+                "Alert sounds: the built-in tone or a pitch (hertz) you choose, played 1, 2, 3, 5 or 10 times or until you stop it, set separately for TOD and ATC.",
+                "The map always shows the route of your own aircraft in red: solid from your departure airport, dashed on to your arrival.",
+                "Not on iPhone yet: your own sound file, aircraft-type shapes on the map, \"All routes\" and background alerts.",
+            ]
+        ),
+        ChangelogEntry(
             version: "1.0.0", date: "2026-11-18",
             changes: [
                 "First iPhone release. It follows the Android app (v1.4.0): the nearest VATSIM or IVAO aircraft to your callsign or to an airport, as a list or on a map.",

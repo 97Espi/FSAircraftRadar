@@ -64,11 +64,13 @@ enum VatsimFeed {
         let aircraft = parse(root)
         // Controller positions are only in a second feed; without it there are just no controllers.
         var controllers: [Controller] = []
+        var available = false
         if let t = try? await Http.get(transceiversUrl), Http.isOk(t.code),
            let list = (try? JSONSerialization.jsonObject(with: t.data)) as? [Any] {
             controllers = parseControllers(root, positions: parseTransceivers(list))
+            available = true
         }
-        return TrafficSnapshot(aircraft: aircraft, controllers: controllers)
+        return TrafficSnapshot(aircraft: aircraft, controllers: controllers, controllersAvailable: available)
     }
 
     static func parseTransceivers(_ list: [Any]) -> [String: [Coord]] {
@@ -128,7 +130,9 @@ enum VatsimFeed {
                 callsign: callsign, aircraftType: type, name: cleanName(p.str("name")),
                 userId: cid, idLabel: "CID \(cid)", latitude: lat, longitude: lon,
                 altitudeFt: p.int("altitude"), departure: plan?.str("departure") ?? "",
-                arrival: plan?.str("arrival") ?? "", sessionId: 0, headingDeg: p.int("heading")
+                arrival: plan?.str("arrival") ?? "", sessionId: 0, headingDeg: p.int("heading"),
+                groundSpeedKt: p.dbl("groundspeed").map { Int($0) }, onGround: nil,
+                plannedAltitudeFt: parseFiledAltitudeFt(plan?.str("altitude") ?? "")
             ))
         }
         return out
@@ -188,7 +192,10 @@ enum IvaoFeed {
                 callsign: callsign, aircraftType: type, name: nil, userId: vid, idLabel: "VID \(vid)",
                 latitude: lat, longitude: lon, altitudeFt: track.int("altitude"),
                 departure: plan?.str("departureId") ?? "", arrival: plan?.str("arrivalId") ?? "",
-                sessionId: p.int("id"), headingDeg: track.int("heading")
+                sessionId: p.int("id"), headingDeg: track.int("heading"),
+                groundSpeedKt: track.dbl("groundSpeed").map { Int($0) },
+                onGround: (track["onGround"] as? NSNumber)?.boolValue,
+                plannedAltitudeFt: parseFiledAltitudeFt(plan?.str("level") ?? "")
             ))
         }
         return out
@@ -239,6 +246,15 @@ enum IvaoFeed {
 
 enum SimBrief {
     static func fetchCallsign(_ userIdOrName: String) async throws -> String {
+        try parseCallsign(try await fetchData(userIdOrName))
+    }
+
+    /// The destination, cruise altitude and route of the latest OFP, for the TOD alert. Nil without a destination.
+    static func fetchPlan(_ userIdOrName: String) async throws -> FlightPlan? {
+        try parsePlan(try await fetchData(userIdOrName))
+    }
+
+    private static func fetchData(_ userIdOrName: String) async throws -> Data {
         let key = userIdOrName.allSatisfy({ $0.isNumber }) ? "userid" : "username"
         var comps = URLComponents(string: "https://www.simbrief.com/api/xml.fetcher.php")!
         comps.queryItems = [URLQueryItem(name: key, value: userIdOrName), URLQueryItem(name: "json", value: "v2")]
@@ -246,7 +262,42 @@ enum SimBrief {
         let r = try await Http.get(url.absoluteString)
         if r.data.isEmpty { throw AppError("SimBrief returned HTTP \(r.code) with no data") }
         // Unknown users get HTTP 400 with a JSON body describing the error, so parse before checking the code.
-        return try parseCallsign(r.data)
+        return r.data
+    }
+
+    static func parsePlan(_ data: Data) throws -> FlightPlan? {
+        let callsign = try parseCallsign(data) // also reports SimBrief's own errors
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { return nil }
+        guard let dest = root.obj("destination"), let destLat = dest.dbl("pos_lat"), let destLon = dest.dbl("pos_long") else {
+            return nil
+        }
+        let icao = dest.str("icao_code").uppercased()
+        if icao.isEmpty { return nil }
+
+        var navlog: [JSON] = root.obj("navlog")?.arr("fix") ?? []
+        if navlog.isEmpty, let direct = root["navlog"] as? [Any] { navlog = direct.compactMap { $0 as? JSON } }
+        var route: [Coord] = []
+        var todIndex = -1
+        if let origin = root.obj("origin"), let lat = origin.dbl("pos_lat"), let lon = origin.dbl("pos_long") {
+            route.append(Coord(lat: lat, lon: lon))
+        }
+        for fix in navlog {
+            guard let lat = fix.dbl("pos_lat"), let lon = fix.dbl("pos_long") else { continue }
+            if fix.str("ident").uppercased() == "TOD" { todIndex = route.count }
+            route.append(Coord(lat: lat, lon: lon))
+        }
+        // The navlog normally ends at the destination; add it if it doesn't.
+        if let last = route.last {
+            if Geo.distanceNm(last.lat, last.lon, destLat, destLon) > 5 { route.append(Coord(lat: destLat, lon: destLon)) }
+        } else {
+            route.append(Coord(lat: destLat, lon: destLon))
+        }
+        return FlightPlan(
+            callsign: callsign, destination: icao, destLat: destLat, destLon: destLon,
+            destElevationFt: Int(dest.dbl("elevation") ?? 0),
+            cruiseAltitudeFt: parseFiledAltitudeFt(root.obj("general")?.str("initial_altitude") ?? ""),
+            route: todIndex >= 0 ? route : [], todIndex: todIndex
+        )
     }
 
     static func parseCallsign(_ data: Data) throws -> String {

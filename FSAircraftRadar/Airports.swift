@@ -10,7 +10,7 @@ actor AirportStore {
     private var cacheFile: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("airports-v1.tsv")
+        return dir.appendingPathComponent("airports-v2.tsv")
     }
 
     /// Returns nil if the code is unknown. Downloads the airport list the first time (about 12 MB).
@@ -42,7 +42,7 @@ actor AirportStore {
         for a in airports {
             let name = a.name.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
                 .replacingOccurrences(of: "\r", with: " ")
-            text += "\(a.icao)\t\(a.latitude)\t\(a.longitude)\t\(name)\n"
+            text += "\(a.icao)\t\(a.latitude)\t\(a.longitude)\t\(a.elevationFt)\t\(name)\n"
         }
         try text.write(to: file, atomically: true, encoding: .utf8)
         try? FileManager.default.removeItem(at: tmp)
@@ -52,12 +52,15 @@ actor AirportStore {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [:] }
         var map: [String: Airport] = [:]
         for line in text.split(separator: "\n") {
-            let p = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
-            if p.count < 3 { continue }
+            let p = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
+            if p.count < 4 { continue }
             guard let lat = Double(p[1]), let lon = Double(p[2]) else { continue }
             let icao = String(p[0])
             if map[icao] == nil {
-                map[icao] = Airport(icao: icao, name: p.count > 3 ? String(p[3]) : "", latitude: lat, longitude: lon)
+                map[icao] = Airport(
+                    icao: icao, name: p.count > 4 ? String(p[4]) : "", latitude: lat, longitude: lon,
+                    elevationFt: Int(p[3]) ?? 0
+                )
             }
         }
         return map
@@ -131,10 +134,11 @@ actor AirportStore {
             let ident = get("ident").uppercased()
             if ident.isEmpty { return }
             let name = get("name")
-            out.append(Airport(icao: ident, name: name, latitude: lat, longitude: lon))
+            let elevation = Int(Double(get("elevation_ft")) ?? 0)
+            out.append(Airport(icao: ident, name: name, latitude: lat, longitude: lon, elevationFt: elevation))
             let icaoCode = get("icao_code").uppercased()
             if !icaoCode.isEmpty && icaoCode != ident {
-                out.append(Airport(icao: icaoCode, name: name, latitude: lat, longitude: lon))
+                out.append(Airport(icao: icaoCode, name: name, latitude: lat, longitude: lon, elevationFt: elevation))
             }
         }
         if cols?["ident"] == nil || cols?["latitude_deg"] == nil { throw AppError("Unexpected airport data format") }

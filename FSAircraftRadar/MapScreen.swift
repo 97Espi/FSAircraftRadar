@@ -39,18 +39,24 @@ struct MapScreen: View {
         "\(model.settings.referenceMode.rawValue)|\(model.settings.callsign)|\(model.settings.airportIcao)|\(model.settings.maxRangeNm)"
     }
 
-    private var routeLines: [RouteLine] {
-        guard let row = selectedRow else { return [] }
-        let ac = row.aircraft
+    /// Solid line from the departure airport to the aircraft, dashed on to the arrival airport.
+    private func lines(for ac: Aircraft, tag: String) -> [RouteLine] {
         var out: [RouteLine] = []
         if let dep = model.routeAirports[ac.departure.trimmingCharacters(in: .whitespaces).uppercased()] {
             let pts = Geo.greatCircle(dep.lat, dep.lon, ac.latitude, ac.longitude).map { clCoord($0.lat, $0.lon) }
-            out.append(RouteLine(id: "dep", coords: pts, dashed: false))
+            out.append(RouteLine(id: tag + "-dep", coords: pts, dashed: false))
         }
         if let arr = model.routeAirports[ac.arrival.trimmingCharacters(in: .whitespaces).uppercased()] {
             let pts = Geo.greatCircle(ac.latitude, ac.longitude, arr.lat, arr.lon).map { clCoord($0.lat, $0.lon) }
-            out.append(RouteLine(id: "arr", coords: pts, dashed: true))
+            out.append(RouteLine(id: tag + "-arr", coords: pts, dashed: true))
         }
+        return out
+    }
+
+    private var routeLines: [RouteLine] {
+        var out: [RouteLine] = []
+        if let own = model.referenceAircraft { out += lines(for: own, tag: "own") }
+        if let row = selectedRow { out += lines(for: row.aircraft, tag: "sel") }
         return out
     }
 
@@ -62,7 +68,8 @@ struct MapScreen: View {
 
             ForEach(routeLines) { line in
                 MapPolyline(coordinates: line.coords)
-                    .stroke(Color.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: line.dashed ? [8, 6] : []))
+                    .stroke(line.id.hasPrefix("own") ? Color.red : Color.orange,
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: line.dashed ? [8, 6] : []))
             }
 
             ForEach(showAtc ? model.controllerRows : []) { row in

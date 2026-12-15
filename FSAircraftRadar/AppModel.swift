@@ -17,6 +17,9 @@ final class AppModel: ObservableObject {
             if oldValue.maxAircraft != settings.maxAircraft || oldValue.maxRangeNm != settings.maxRangeNm {
                 rebuild(resolveNames: true)
             }
+            if oldValue.viewMode != settings.viewMode, settings.viewMode == .map, let mine = referenceAircraft {
+                loadRoute(for: mine)
+            }
         }
     }
     @Published var sort: SortOption {
@@ -39,6 +42,20 @@ final class AppModel: ObservableObject {
     /// Positions of airports used for a selected aircraft's route on the map (ICAO -> position).
     @Published var routeAirports: [String: Coord] = [:]
 
+    /// One line saying what the alerts see right now; nil while the alerts are off.
+    @Published var alertStatus: String? = nil
+    /// True while an alert sound is playing.
+    @Published var alertSoundPlaying = false
+
+    private let alertPlayer = AlertPlayer()
+    private let coordinator = AlertCoordinator(
+        fetchFeed: { network in
+            network == .vatsim ? try await VatsimFeed.fetch() : try await IvaoFeed.fetch()
+        },
+        findAirport: { icao in try await AirportStore.shared.find(icao) },
+        fetchSimbriefPlan: { id in try await SimBrief.fetchPlan(id) }
+    )
+
     private var feed: [Aircraft] = []
     private var controllerFeed: [Controller] = []
     private var ivaoNames: [Int: String] = [:]
@@ -60,6 +77,64 @@ final class AppModel: ObservableObject {
         settings = initial
         sort = initial.defaultSort
         showChangelogIfNew()
+        alertPlayer.onPlayingChanged = { [weak self] playing in self?.alertSoundPlaying = playing }
+    }
+
+    // MARK: Alerts (TOD, ATC). They run while the app is running, see runAlerts().
+
+    /// Changes whenever the alert loop has to start over (settings that affect it, or the app going to the background).
+    func alertTaskKey(active: Bool) -> String {
+        let s = settings
+        return [
+            String(active), String(s.alertsWanted), s.callsign, s.network.rawValue, String(s.alertTod),
+            String(s.todDistanceNm), String(s.alertAtcVatsim), String(s.alertAtcIvao), String(s.alertEveryAtc),
+            String(s.maxRangeNm), s.simbriefId,
+        ].joined(separator: "|")
+    }
+
+    /// Checks every 20 to 120 seconds until cancelled (the caller cancels it when the app leaves the screen).
+    func runAlerts() async {
+        guard settings.alertsWanted else {
+            alertStatus = nil
+            coordinator.resetAll()
+            return
+        }
+        alertPlayer.requestPermission()
+        while !Task.isCancelled {
+            let result = await coordinator.check(settings)
+            if Task.isCancelled { break }
+            alertStatus = result.status
+            for alert in result.alerts { fire(alert) }
+            try? await Task.sleep(nanoseconds: UInt64(result.nextSeconds) * 1_000_000_000)
+        }
+    }
+
+    private func fire(_ alert: Alert) {
+        switch alert {
+        case let .topOfDescent(distance, destination):
+            let text = distance > 0
+                ? "About \(Int(distance.rounded())) NM to your top of descent (to \(destination))."
+                : "You are at your top of descent (to \(destination))."
+            alertPlayer.play(settings.todSound, kind: .topOfDescent)
+            alertPlayer.notify(title: "Top of descent", body: text)
+            message = "Top of descent"
+        case let .atcOnline(network, controllers):
+            let names = controllers.map { row -> String in
+                let c = row.controller
+                let f = c.frequency.map { String(format: " %.3f", $0) } ?? ""
+                return c.callsign + f
+            }.joined(separator: ", ")
+            alertPlayer.play(settings.atcSound, kind: .atc)
+            alertPlayer.notify(title: "\(network.label) ATC online", body: names)
+            message = "\(network.label) ATC: \(names)"
+        }
+    }
+
+    func stopAlertSound() { alertPlayer.stop() }
+
+    /// Plays a sound once as set, for the Test buttons in Settings.
+    func testSound(_ kind: AlertKind) {
+        alertPlayer.preview(kind == .topOfDescent ? settings.todSound : settings.atcSound, kind: kind)
     }
 
     var currentVersion: String {
@@ -293,6 +368,8 @@ final class AppModel: ObservableObject {
         referenceAircraft = source == .ownAircraft ? ownAircraft : nil
 
         if resolveNames && settings.network == .ivao { resolveIvaoNames(top: sorted, controllers: controllers) }
+        // The map draws the route of your own aircraft too.
+        if settings.viewMode == .map, let mine = referenceAircraft { loadRoute(for: mine) }
     }
 
     // MARK: IVAO names

@@ -54,6 +54,9 @@ struct ContentView: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await model.keepFresh() }
         }
+        .task(id: model.alertTaskKey(active: scenePhase == .active)) {
+            if scenePhase == .active { await model.runAlerts() }
+        }
         .task(id: model.message) {
             if model.message != nil {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -158,6 +161,16 @@ struct ContentView: View {
             Toggle("Auto refresh (every \(formatInterval(model.settings.autoRefreshSec)))", isOn: $model.settings.autoRefresh)
                 .font(.subheadline)
 
+            HStack(spacing: 8) {
+                Text("Alerts").font(.subheadline)
+                Toggle("TOD", isOn: $model.settings.alertTod)
+                Toggle("VATSIM ATC", isOn: $model.settings.alertAtcVatsim)
+                Toggle("IVAO ATC", isOn: $model.settings.alertAtcIvao)
+                Spacer()
+            }
+            .toggleStyle(.button)
+            .controlSize(.small)
+
             HStack {
                 Menu {
                     Picker("Sort", selection: $model.sort) {
@@ -214,6 +227,15 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 2) {
             if !statusText.isEmpty {
                 Text(statusText).font(.caption).foregroundStyle(.secondary)
+            }
+            if model.settings.alertsWanted, let a = model.alertStatus {
+                Text(a).font(.caption).foregroundStyle(.secondary)
+            }
+            if model.alertSoundPlaying {
+                Button("Stop alert sound") { model.stopAlertSound() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .controlSize(.small)
             }
             if let e = model.error {
                 Text(e).font(.footnote).foregroundStyle(.red)

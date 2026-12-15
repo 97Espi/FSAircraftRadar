@@ -45,6 +45,24 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry "FSAircraftRadar-v${VERSION}.ipa" Payload
 
+      - name: Unit tests (simulator)
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE "iPhone [0-9]+[A-Za-z ]*\(" | sed 's/ ($//')
+          echo "Using simulator: $DEVICE"
+          set +e
+          xcodebuild test -project FSAircraftRadar.xcodeproj -scheme FSAircraftRadar \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO > test.log 2>&1
+          STATUS=$?
+          set -e
+          if [ $STATUS -ne 0 ]; then
+            ERRS=$(grep -E "error:|XCTAssert|failed" test.log | sort -u | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Test failures::${ERRS}"
+            tail -40 test.log
+            exit $STATUS
+          fi
+          grep -E "Executed [0-9]+ tests" test.log | tail -1
+
       - uses: actions/upload-artifact@v4
         with:
           name: FSAircraftRadar-ipa
