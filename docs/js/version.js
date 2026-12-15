@@ -1,6 +1,12 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 export const CHANGELOG = [
+  {
+    version: '1.0.2', date: '2026-12-15',
+    changes: [
+      'A normal reload (F5) now shows the newest version; Ctrl+F5 is no longer needed after an update.',
+    ],
+  },
   {
     version: '1.0.1', date: '2026-12-15',
     changes: [
