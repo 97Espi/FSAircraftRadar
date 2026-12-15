@@ -27,4 +27,4 @@ The key is a repository secret (`IVAO_API_KEY`), written into `BuiltInKeys.swift
 - Alerts only work while the page is open with the screen on (a web page cannot run in the background).
 - There is no built-in IVAO key: the page is public, so a key in it could be read by anyone.
 - Version and changes: `docs\js\version.js`. The page updates itself the next time it is opened.
-- Tests: `node --test webtests/` (no network needed).
+- Tests: `node --test webtests/*.test.mjs` (no network needed).
