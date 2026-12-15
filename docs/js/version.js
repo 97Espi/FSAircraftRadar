@@ -1,6 +1,12 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export const CHANGELOG = [
+  {
+    version: '1.0.1', date: '2026-12-15',
+    changes: [
+      'The "From SimBrief" / "Fetching…" button stays on one line and keeps the same height as the callsign box.',
+    ],
+  },
   {
     version: '1.0.0', date: '2026-12-15',
     changes: [
