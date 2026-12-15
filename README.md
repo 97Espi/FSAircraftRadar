@@ -10,4 +10,10 @@ The `.ipa` is unsigned. Sign and install it with [Sideloadly](https://sideloadly
 
 ## Limits on iPhone
 - Alerts only work while the app is open (iOS does not let it keep checking with the screen off).
-- No own sound file, no aircraft-type shapes, no "All routes", no built-in IVAO key (enter yours in Settings), no update check.
+- No own sound file, no aircraft-type shapes, no "All routes".
+
+## Update check and Update now (since 1.1.1)
+The app reads the shared Google Drive folder at start and whenever Settings is opened (no setting turns it off). "Update now" downloads `FSAircraftRadar-vX.Y.Z.ipa` and its `.sig`, installs nothing unless the signature checks out against the public key in `UpdateSignature.swift`, then opens the share sheet: iOS does not let an app install itself, so you choose AltStore (or Files, for Sideloadly).
+
+## IVAO key
+The key is a repository secret (`IVAO_API_KEY`), written into `BuiltInKeys.swift` only on the build machine; it is never in the source. Because the `.ipa` contains it, the build does not publish it on the public releases page (it is a workflow artifact kept for one day).
