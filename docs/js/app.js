@@ -190,12 +190,8 @@ function aircraftHtml() {
   if (!st.lists.rows.length) return `<div class="empty">${emptyText()}</div>`;
   return st.lists.rows.map((r) => {
     const a = r.aircraft;
-    const dist = r.distanceNm === null ? '' : `${r.distanceNm.toFixed(1)} NM`;
-    return `<div class="card"><div class="l1"><span class="cs">${esc(a.callsign)}</span><span class="dist">${dist}</span></div>
-      <div class="sub">${esc(a.aircraftType || '—')} · ${esc(core.routeText(a))}</div>
-      <div class="sub">${esc(r.displayName)}</div>
-      <div class="sub">${a.altitudeFt.toLocaleString()} ft${a.groundSpeedKt !== null ? ` · ${a.groundSpeedKt} kt` : ''} · hdg ${String(a.headingDeg).padStart(3, '0')}°</div>
-      <div class="acts"><button class="ghost" data-act="use" data-cs="${esc(a.callsign)}">Use as my callsign</button></div></div>`;
+    return `<div class="card"><div class="l1">${nameLine(a.callsign, r.displayName, r.nameKnown)}<span class="type">${esc(a.aircraftType || '—')}</span></div>
+      <div class="l2"><span class="sub">${esc(core.aircraftLine(r))}</span><button class="ghost small" data-act="use" data-cs="${esc(a.callsign)}" title="Use as my callsign">Use</button></div></div>`;
   }).join('');
 }
 
@@ -206,12 +202,15 @@ function atcHtml() {
   }
   return st.lists.controllers.map((r, i) => {
     const c = r.controller;
-    const f = c.frequency === null ? '' : `${c.frequency.toFixed(3)} MHz`;
-    return `<div class="card"><div class="l1"><span class="cs">${esc(c.callsign)}</span><span class="dist">${r.distanceNm.toFixed(1)} NM</span></div>
-      <div class="sub">${esc(core.positionLabel(c.position))}${f ? ` · ${f}` : ''}</div>
-      <div class="sub">${esc(r.displayName ?? '')}</div>
-      <div class="acts"><button class="ghost" data-act="listen" data-i="${i}">Listen</button></div></div>`;
+    return `<div class="card"><div class="l1">${nameLine(c.callsign, r.displayName, r.nameKnown)}<span class="type">${esc(core.positionLabel(c.position))}</span></div>
+      <div class="l2"><span class="sub">${esc(core.controllerLine(r))}</span><button class="ghost small" data-act="listen" data-i="${i}">Listen</button></div></div>`;
   }).join('');
+}
+
+/** "BAW123 · Maria Keller"; a bare CID/VID in grey; only the callsign when nothing is known. */
+function nameLine(callsign, name, known) {
+  const who = name ? ` · <span class="${known ? 'nm' : 'nm id'}">${esc(name)}</span>` : '';
+  return `<span class="who"><b>${esc(callsign)}</b>${who}</span>`;
 }
 
 function onAction(e) {
@@ -491,7 +490,7 @@ function soundFields(prefix, snd, label) {
 
 function openSettings() {
   const s = settings;
-  const html = `
+  const html = `<div class="cols">
   <div class="group"><h3>Lists</h3>
     <div class="field"><label>Aircraft shown: <span class="val" data-val="maxAircraft">${s.maxAircraft}</span></label><input type="range" min="1" max="${core.LIMITS.maxAircraft}" step="1" value="${s.maxAircraft}" data-k="maxAircraft"></div>
     <div class="field"><label>Range: <span class="val" data-val="maxRangeNm">${s.maxRangeNm} NM</span></label><input type="range" min="${core.LIMITS.rangeMin}" max="${core.LIMITS.rangeMax}" step="${core.LIMITS.rangeStep}" value="${s.maxRangeNm}" data-k="maxRangeNm"></div>
@@ -516,7 +515,7 @@ function openSettings() {
   <div class="group"><h3>Appearance</h3>
     <div class="field"><label>Theme</label><select data-k="theme"><option value="system"${s.theme === 'system' ? ' selected' : ''}>Follow phone's theme</option><option value="light"${s.theme === 'light' ? ' selected' : ''}>Light</option><option value="dark"${s.theme === 'dark' ? ' selected' : ''}>Dark</option></select></div></div>
   <div class="group"><h3>About</h3>
-    <div class="field"><button class="ghost" id="btnAbout2">About FS Aircraft Radar</button></div></div>`;
+    <div class="field"><button class="ghost" id="btnAbout2">About FS Aircraft Radar</button></div></div></div>`;
   const sh = sheet('Settings', html, () => { syncUi(); rebuild(false); restartAlerts(); });
   const el = sh.el;
   const labels = { maxRangeNm: (v) => `${v} NM`, autoRefreshSec: (v) => core.formatInterval(Number(v)) };

@@ -301,6 +301,19 @@ export const positionLabel = (p) => POSITION_LABEL[p] || p;
 
 export const routeText = (a) => (!a.departure && !a.arrival ? '—' : `${a.departure || '????'} – ${a.arrival || '????'}`);
 
+// The second line of the list cards (the same as in the Android and Windows apps).
+const SEP = ' · ';
+const nmText = (nm) => (nm === null || nm === undefined ? '— NM' : `${nm.toFixed(1)} NM`);
+/** "EGLL → LEMD · 12.4 NM · 34,000 ft". */
+export const aircraftLine = (r, locale) => {
+  const a = r.aircraft;
+  const route = !a.departure && !a.arrival ? '—' : `${a.departure || '????'} → ${a.arrival || '????'}`;
+  return route + SEP + nmText(r.distanceNm) + SEP + `${a.altitudeFt.toLocaleString(locale)} ft`;
+};
+/** "118.505 MHz · 3.1 NM". */
+export const controllerLine = (r) =>
+  (r.controller.frequency === null ? 'no frequency' : `${r.controller.frequency.toFixed(3)} MHz`) + SEP + nmText(r.distanceNm);
+
 export function withinRange(rows, rangeNm) {
   return rows.filter((r) => r.distanceNm === null || r.distanceNm <= rangeNm);
 }
@@ -372,6 +385,7 @@ export function buildLists(settings, feed, controllerFeed, airport, names = {}) 
       const c = row.controller;
       let name = c.name;
       if (!name && ivao) name = names[c.userId] ?? null;
+      row.nameKnown = !!name;
       if (!name && c.userId) name = `${prefix} ${c.userId}`;
       row.displayName = name;
     }

@@ -1,6 +1,19 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.3';
+export const VERSION = '1.0.5';
 export const CHANGELOG = [
+  {
+    version: '1.0.5', date: '2026-12-17',
+    changes: [
+      'Shorter aircraft and ATC cards: the callsign and the pilot\'s name on the first line, the type (or ATC position) on the right; route, distance and altitude on the second line.',
+      'When no name is known, the CID/VID shows in grey.',
+    ],
+  },
+  {
+    version: '1.0.4', date: '2026-12-17',
+    changes: [
+      'Settings: on a wide screen the page now fills the window in columns instead of one narrow strip.',
+    ],
+  },
   {
     version: '1.0.3', date: '2026-12-15',
     changes: [

@@ -42,11 +42,13 @@ button.ghost { background: transparent; color: var(--accent); border: 1px solid 
 #content.map { padding: 0; overflow: hidden; height: 60vh; min-height: 320px; margin: 0 12px 12px; border-radius: 12px; border: 1px solid var(--line); }
 #map { position: absolute; inset: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 8px; }
-.card .l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.card .cs { font-weight: 700; font-size: 17px; }
-.card .dist { color: var(--accent); font-weight: 600; white-space: nowrap; }
-.card .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
-.card .acts { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.card .l1, .card .l2 { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.card .who { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .nm.id { color: var(--muted); }
+.card .type { white-space: nowrap; flex: none; }
+.card .l2 { margin-top: 2px; }
+.card .sub { color: var(--muted); font-size: 14px; min-width: 0; }
+button.ghost.small { padding: 4px 10px; font-size: 13px; border-radius: 8px; align-self: center; }
 .empty { text-align: center; color: var(--muted); padding: 36px 12px; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -110,3 +112,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .alertbar { margin: 8px 12px 0; }
 }
 .opts .check span { white-space: nowrap; }
+
+/* Settings: fill a wide screen with columns */
+@media (min-width: 800px) {
+  .sheet .body:has(.cols) { max-width: none; }
+  .cols { column-width: 380px; column-gap: 14px; }
+  .cols .group { break-inside: avoid; }
+}
