@@ -24,7 +24,7 @@ header.top h1 { font-size: 18px; margin: 0; flex: 1; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row > * { min-width: 0; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); flex: 1; }
-.seg button { flex: 1; padding: 9px 6px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.seg button { flex: 1; white-space: nowrap; padding: 9px 6px; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
 input[type=text], input[type=number], input[type=search], select {
   width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
@@ -99,7 +99,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .row > select { flex: 1; }
 #btnScan { margin-left: auto; }
 .rtabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 12px 8px; }
-.rtabs .seg { flex: 1 1 130px; }
+.rtabs .seg { flex: 1 1 auto; min-width: fit-content; }
 .opts { display: flex; gap: 14px; align-items: center; flex: 1 1 130px; }
 .layout { display: block; }
 
@@ -125,4 +125,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .sheet .body:has(.cols) { max-width: none; }
   .cols { column-width: 380px; column-gap: 14px; }
   .cols .group { break-inside: avoid; }
+}
+
+/* Very wide window: the list and the map side by side */
+#mapPane { display: none; }
+@media (min-width: 1400px) {
+  .results { display: grid; grid-template-columns: minmax(380px, 460px) 1fr; grid-template-rows: auto 1fr; column-gap: 12px; }
+  .rtabs { grid-column: 1 / -1; }
+  #mapPane { display: block; position: relative; isolation: isolate; min-height: 0; margin: 0 0 12px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; }
 }

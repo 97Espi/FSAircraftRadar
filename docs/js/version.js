@@ -1,6 +1,18 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.10';
+export const VERSION = '1.0.12';
 export const CHANGELOG = [
+  {
+    version: '1.0.12', date: '2026-12-17',
+    changes: [
+      'On a very wide window the list and the map show side by side. On a narrower window (or a phone) you still choose List or Map, and the choice is kept.',
+    ],
+  },
+  {
+    version: '1.0.11', date: '2026-12-17',
+    changes: [
+      'The List / Map and Aircraft / ATC buttons stay on one line, e.g. "Aircraft (2)" no longer wraps.',
+    ],
+  },
   {
     version: '1.0.10', date: '2026-12-17',
     changes: [

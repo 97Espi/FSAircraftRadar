@@ -13,6 +13,10 @@ let settings;
 try { settings = core.mergeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY))); } catch { settings = core.mergeSettings(null); }
 let sortOption = settings.defaultSort;
 let subView = 'Aircraft';
+// Wide window: list and map side by side. Narrower: one at a time, as chosen with List / Map (the choice is kept).
+const splitMq = window.matchMedia('(min-width: 1400px)');
+const isSplit = () => splitMq.matches;
+const showMap = () => isSplit() || settings.viewMode === 'map';
 const mapOpts = { allRoutes: false, showAtc: true };
 const st = {
   loading: false, error: null, lastUpdated: null, simbriefBusy: false,
@@ -70,7 +74,7 @@ function buildShell() {
       <div class="seg" id="segSub"><button data-v="Aircraft">Aircraft</button><button data-v="ATC">ATC</button></div>
       <div class="opts" id="mapOpts"><label class="check"><input type="checkbox" id="chkRoutes"><span>All routes</span></label>
         <label class="check"><input type="checkbox" id="chkMapAtc"><span>ATC</span></label></div></div>
-    <main id="content"></main>
+    <main id="content"></main><div id="mapPane"></div>
    </section>
   </div>`;
   $('#selSort').innerHTML = core.SORTS.map((s) => `<option>${s}</option>`).join('');
@@ -113,9 +117,11 @@ function buildShell() {
   $('#btnAbout').addEventListener('click', openAbout);
 }
 
+splitMq.addEventListener('change', () => { syncUi(); renderContent(); });
+
 function syncUi() {
   const pressed = (id, v) => document.querySelectorAll(`${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-  pressed('#segRef', settings.referenceMode); pressed('#segNet', settings.network); pressed('#segView', settings.viewMode); pressed('#segSub', subView);
+  pressed('#segRef', settings.referenceMode); pressed('#segNet', settings.network); pressed('#segView', settings.viewMode); $('#segView').style.display = isSplit() ? 'none' : ''; pressed('#segSub', subView);
   const inp = $('#inRef'), cs = settings.referenceMode === 'callsign';
   if (document.activeElement !== inp) inp.value = cs ? settings.callsign : settings.airportIcao;
   inp.placeholder = cs ? 'Your callsign (e.g. PAL123)' : 'Airport ICAO code (e.g. RPLL)';
@@ -124,10 +130,10 @@ function syncUi() {
   $('#btnSimbrief').textContent = st.simbriefBusy ? 'Fetching…' : 'From SimBrief';
   $('#btnScan').disabled = !canLoad() || st.loading;
   $('#btnScan').textContent = st.loading ? 'Loading…' : st.lastUpdated ? 'Refresh' : 'Scan';
-  $('#segSub').style.display = settings.viewMode === 'list' ? '' : 'none';
-  $('#mapOpts').style.display = settings.viewMode === 'map' ? '' : 'none';
+  $('#segSub').style.display = isSplit() || settings.viewMode === 'list' ? '' : 'none';
+  $('#mapOpts').style.display = showMap() ? '' : 'none';
   $('#chkRoutes').checked = mapOpts.allRoutes; $('#chkMapAtc').checked = mapOpts.showAtc;
-  $('#selSort').style.display = settings.viewMode === 'list' && subView === 'Aircraft' ? '' : 'none';
+  $('#selSort').style.display = (isSplit() || settings.viewMode === 'list') && subView === 'Aircraft' ? '' : 'none';
   $('#selSort').value = sortOption;
   $('#rngMax').value = settings.maxAircraft; $('#valMax').textContent = settings.maxAircraft;
   $('#rngRange').value = settings.maxRangeNm; $('#valRange').textContent = `${settings.maxRangeNm} NM`;
@@ -169,13 +175,18 @@ let map = null, layers = null, mapKey = '';
 
 function renderContent() {
   const c = $('#content');
-  const mapView = settings.viewMode === 'map';
+  const split = isSplit(), mapView = settings.viewMode === 'map' && !split;
+  const host = split ? $('#mapPane') : c;
   c.classList.toggle('map', mapView);
-  if (mapView) { renderMap(); return; }
-  if (map) { map.remove(); map = null; layers = null; mapKey = ''; }
+  // The map moves between its two homes when the window size changes: rebuild it there.
+  if (map && map.getContainer().parentElement !== host) { map.remove(); map = null; layers = null; mapKey = ''; }
+  if (!split) $('#mapPane').innerHTML = '';
+  if (mapView) { renderMap(host); return; }
+  if (!split && map) { map.remove(); map = null; layers = null; mapKey = ''; }
   const body = (subView === 'Aircraft' ? aircraftHtml() : atcHtml());
   c.innerHTML = body;
   c.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', onAction));
+  if (split) renderMap(host);
 }
 
 function emptyText() {
@@ -251,8 +262,7 @@ function flightTag(callsign) {
   return `<span class="ftag">${f ? logoImg(callsign, '') : ''}<b>${esc(callsign)}</b></span>`;
 }
 
-function renderMap() {
-  const c = $('#content');
+function renderMap(c) {
   if (!map) {
     c.innerHTML = '<div id="map"></div>';
     map = L.map('map', { zoomControl: true, attributionControl: true });
@@ -323,7 +333,7 @@ async function loadRouteFor(a) {
     try { const ap = await net.findAirport(code); if (ap) st.routeAirports[code] = { lat: ap.latitude, lon: ap.longitude }; } catch { /* no route line */ }
     routeBusy.delete(code);
   }
-  if (codes.length && settings.viewMode === 'map') drawMap(false);
+  if (codes.length && showMap()) drawMap(false);
 }
 
 /** "All routes": look up the airports of every listed aircraft (each code once). */
