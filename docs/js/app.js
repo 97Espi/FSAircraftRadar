@@ -248,7 +248,7 @@ document.addEventListener('error', (e) => {
 // The aircraft's map tag: the logo (or badge) and the flight number; a registration shows as it is.
 function flightTag(callsign) {
   const f = core.parseFlight(callsign);
-  return `<span class="ftag">${f ? logoImg(callsign, '') : ''}<b>${esc(f ? f.number : callsign)}</b></span>`;
+  return `<span class="ftag">${f ? logoImg(callsign, '') : ''}<b>${esc(callsign)}</b></span>`;
 }
 
 function renderMap() {
