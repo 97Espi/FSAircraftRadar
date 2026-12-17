@@ -231,21 +231,24 @@ const planeSvg = (color, rot) => `<svg viewBox="0 0 24 24" style="transform:rota
 // A logo that does not exist is remembered; the callsign shows alone instead.
 const logoUrl = (airline) => `https://www.flightaware.com/images/airline_logos/90p/${airline}.png`;
 const logoMissing = new Set();
+const badge = (airline) => `<span class="abadge" style="background:hsl(${core.badgeHue(airline)} 55% 38%)">${airline}</span>`;
+// The airline's logo (transparent background) or, when it has none, a coloured badge with the airline code.
 const logoImg = (callsign, cls) => {
   const f = core.parseFlight(callsign);
-  return f && !logoMissing.has(f.airline) ? `<img class="${cls}" src="${logoUrl(f.airline)}" alt="" data-airline="${f.airline}" data-cs="${esc(callsign)}">` : '';
+  if (!f) return '';
+  return logoMissing.has(f.airline) ? badge(f.airline) : `<img class="${cls}" src="${logoUrl(f.airline)}" alt="" data-airline="${f.airline}">`;
 };
 document.addEventListener('error', (e) => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.dataset.airline) return;
   logoMissing.add(img.dataset.airline);
-  const tag = img.closest('.ftag');
-  if (tag) tag.innerHTML = `<b>${esc(img.dataset.cs)}</b>`; else img.remove();
+  img.insertAdjacentHTML('afterend', badge(img.dataset.airline));
+  img.remove();
 }, true);
-// The aircraft's map tag: the logo and the flight number; without a logo, the full callsign.
+// The aircraft's map tag: the logo (or badge) and the flight number; a registration shows as it is.
 function flightTag(callsign) {
-  const f = core.parseFlight(callsign), img = f ? logoImg(callsign, '') : '';
-  return `<span class="ftag">${img}<b>${esc(img ? f.number : callsign)}</b></span>`;
+  const f = core.parseFlight(callsign);
+  return `<span class="ftag">${f ? logoImg(callsign, '') : ''}<b>${esc(f ? f.number : callsign)}</b></span>`;
 }
 
 function renderMap() {

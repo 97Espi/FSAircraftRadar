@@ -171,3 +171,9 @@ test('parseFlight splits airline and number', async () => {
   assert.equal(parseFlight('N123AB'), null);
   assert.equal(parseFlight('RP-C1234'), null);
 });
+
+test('badgeHue is stable and in range', () => {
+  assert.equal(c.badgeHue('AAR'), c.badgeHue('AAR'));
+  assert.ok(c.badgeHue('CAL') >= 0 && c.badgeHue('CAL') < 360);
+  assert.equal(c.badgeHue('AAR'), (((65 * 31 + 65) % 360) * 31 + 82) % 360);
+});
