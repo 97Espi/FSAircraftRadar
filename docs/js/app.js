@@ -210,7 +210,7 @@ function atcHtml() {
 /** "BAW123 · Maria Keller"; a bare CID/VID in grey; only the callsign when nothing is known. */
 function nameLine(callsign, name, known) {
   const who = name ? ` · <span class="${known ? 'nm' : 'nm id'}">${esc(name)}</span>` : '';
-  return `<span class="who"><b>${esc(callsign)}</b>${who}</span>`;
+  return `<span class="who">${logoImg(callsign, 'llogo')}<b>${esc(callsign)}</b>${who}</span>`;
 }
 
 function onAction(e) {
@@ -227,24 +227,25 @@ function onAction(e) {
 // ---------- Map ----------
 const planeSvg = (color, rot) => `<svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path fill="${color}" stroke="#000" stroke-width=".6" d="M12 1.5l1.7 7.3 8.3 4.7v2.2l-8.3-2.4-.5 5 2.3 1.7v1.6L12 20l-3.5 1.6v-1.6l2.3-1.7-.5-5L2 15.7v-2.2l8.3-4.7z"/></svg>`;
 
-// The aircraft's tag: the airline's logo (FlightAware's public logo images, by ICAO code) and the flight number.
-// Without a logo, or for a registration, the full callsign shows instead.
+// Airline logos (FlightAware's public logo images, by ICAO code) on the map tags and in the list.
+// A logo that does not exist is remembered; the callsign shows alone instead.
 const logoUrl = (airline) => `https://www.flightaware.com/images/airline_logos/90p/${airline}.png`;
 const logoMissing = new Set();
-function flightTag(callsign) {
+const logoImg = (callsign, cls) => {
   const f = core.parseFlight(callsign);
-  if (!f || logoMissing.has(f.airline)) return `<span class="ftag"><b>${esc(callsign)}</b></span>`;
-  return `<span class="ftag"><img src="${logoUrl(f.airline)}" alt="" data-airline="${f.airline}"><b>${esc(f.number)}</b></span>`;
-}
-// A logo that does not exist: remember it and show the callsign instead.
-function watchLogo(marker, callsign) {
-  const img = marker.getElement()?.querySelector('img[data-airline]');
-  if (!img) return;
-  img.addEventListener('error', () => {
-    logoMissing.add(img.dataset.airline);
-    const tag = img.closest('.ftag');
-    if (tag) tag.innerHTML = `<b>${esc(callsign)}</b>`;
-  });
+  return f && !logoMissing.has(f.airline) ? `<img class="${cls}" src="${logoUrl(f.airline)}" alt="" data-airline="${f.airline}" data-cs="${esc(callsign)}">` : '';
+};
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.airline) return;
+  logoMissing.add(img.dataset.airline);
+  const tag = img.closest('.ftag');
+  if (tag) tag.innerHTML = `<b>${esc(img.dataset.cs)}</b>`; else img.remove();
+}, true);
+// The aircraft's map tag: the logo and the flight number; without a logo, the full callsign.
+function flightTag(callsign) {
+  const f = core.parseFlight(callsign), img = f ? logoImg(callsign, '') : '';
+  return `<span class="ftag">${img}<b>${esc(img ? f.number : callsign)}</b></span>`;
 }
 
 function renderMap() {
@@ -298,7 +299,6 @@ function drawMap(fit) {
     const marker = L.marker([a.latitude, a.longitude], { icon: L.divIcon({ className: 'plane', html: planeSvg(color, a.headingDeg) + flightTag(a.callsign), iconSize: [28, 28], iconAnchor: [14, 14] }) });
     marker.bindPopup(`<b>${esc(a.callsign)}</b> ${esc(a.aircraftType)}<br>${esc(core.routeText(a))}<br>${esc(r.displayName)}<br>${a.altitudeFt.toLocaleString()} ft · ${r.distanceNm === null ? '' : r.distanceNm.toFixed(1) + ' NM'}
         <div class="acts"><button data-pop="route" data-cs="${esc(a.callsign)}">Route</button><button data-pop="use" data-cs="${esc(a.callsign)}">Use as callsign</button></div>`).addTo(layers);
-    watchLogo(marker, a.callsign);
   }
   for (const r of mapOpts.showAtc ? st.lists.controllers : []) {
     const c = r.controller, ctr = core.controllerCentre(c);
