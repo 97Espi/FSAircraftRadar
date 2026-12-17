@@ -163,3 +163,11 @@ test('listen info', () => {
   assert.match(c.listenInfo('VATSIM', 'X_TWR', 118.1).message, /118\.100/);
   assert.equal(c.listenInfo('IVAO', 'X_TWR', null).url, null);
 });
+
+test('parseFlight splits airline and number', async () => {
+  const { parseFlight } = await import('../docs/js/core.js');
+  assert.deepEqual(parseFlight('baw123'), { airline: 'BAW', number: '123' });
+  assert.deepEqual(parseFlight('DLH4TY'), { airline: 'DLH', number: '4TY' });
+  assert.equal(parseFlight('N123AB'), null);
+  assert.equal(parseFlight('RP-C1234'), null);
+});

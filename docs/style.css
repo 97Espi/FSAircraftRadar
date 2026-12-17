@@ -72,6 +72,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #toast { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 2000; background: #1d2a38; color: #fff; padding: 12px 14px; border-radius: 12px; max-width: 600px; margin: 0 auto; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 
 .plane { width: 28px; height: 28px; }
+.plane { overflow: visible; }
+.plane .ftag { position: absolute; left: 26px; top: 6px; display: flex; align-items: center; gap: 3px; white-space: nowrap; pointer-events: none; }
+.plane .ftag img { height: 14px; max-width: 34px; object-fit: contain; background: #fff; border-radius: 3px; padding: 1px 2px; box-shadow: 0 0 2px rgba(0,0,0,.5); }
+.plane .ftag b { font-size: 11.5px; color: #101418; text-shadow: -1px 0 #fff, 1px 0 #fff, 0 -1px #fff, 0 1px #fff; }
 .plane svg { width: 28px; height: 28px; filter: drop-shadow(0 0 1px #000); }
 .atc-pin { background: #8e24aa; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 5px; border-radius: 6px; border: 1px solid #fff; white-space: nowrap; }
 .ap-pin { background: #1e7a3c; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 5px; border-radius: 6px; border: 1px solid #fff; }

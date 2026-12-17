@@ -591,3 +591,9 @@ export class AlertCoordinator {
     return this.simbriefPlan;
   }
 }
+
+/** "BAW123" gives { airline: 'BAW', number: '123' }; registrations and other callsigns give null. */
+export function parseFlight(callsign) {
+  const m = /^([A-Z]{3})(\d{1,4}[A-Z]{0,2})$/.exec(String(callsign).trim().toUpperCase());
+  return m ? { airline: m[1], number: m[2] } : null;
+}
