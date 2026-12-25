@@ -1,6 +1,12 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 export const CHANGELOG = [
+  {
+    version: '1.1.1', date: '2026-12-25',
+    changes: [
+      'New icon, the same as in the Windows and Android apps. A copy on your Home Screen may keep the old icon until you remove it and add it again.',
+    ],
+  },
   {
     version: '1.1.0', date: '2026-12-25',
     changes: [
