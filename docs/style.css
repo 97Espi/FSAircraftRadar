@@ -48,6 +48,7 @@ button.ghost { background: transparent; color: var(--accent); border: 1px solid 
 .card .abadge { font-size: 11px; line-height: 16px; padding: 1px 5px; border-radius: 4px; margin-right: 7px; vertical-align: 1px; }
 .card .who { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .nm.id { color: var(--muted); }
+.card .bm { width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; color: var(--accent); }
 .card .type { white-space: nowrap; flex: none; }
 .card .l2 { margin-top: 2px; }
 .card .sub { color: var(--muted); font-size: 14px; min-width: 0; }
@@ -67,9 +68,12 @@ button.ghost.small { padding: 4px 10px; font-size: 13px; border-radius: 8px; ali
 .field.inline { grid-template-columns: 1fr auto; align-items: center; }
 .field .hint { color: var(--muted); font-size: 13px; }
 .field label { font-weight: 500; }
-input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+input[type=checkbox], input[type=radio] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 input[type=range] { width: 100%; accent-color: var(--accent); }
 .val { color: var(--muted); font-size: 14px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.nrow { grid-template-columns: 1fr auto auto; align-items: center; }
+.nrow .nm { min-width: 0; overflow-wrap: anywhere; }
 .log { margin: 0 0 10px; padding: 0 0 0 18px; }
 .ver h4 { margin: 12px 0 4px; }
 #toast { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 2000; background: #1d2a38; color: #fff; padding: 12px 14px; border-radius: 12px; max-width: 600px; margin: 0 auto; box-shadow: 0 4px 16px rgba(0,0,0,.35); }

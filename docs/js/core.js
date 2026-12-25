@@ -355,8 +355,11 @@ export function nearestThenSort(rows, limit, option) {
   return sortRows(sortRows(rows, 'Distance').slice(0, Math.max(limit, 0)), option);
 }
 
-/** Builds the aircraft and controller lists from a feed. `names` maps IVAO user id -> name. */
-export function buildLists(settings, feed, controllerFeed, airport, names = {}) {
+/**
+ * Builds the aircraft and controller lists from a feed. `names` maps IVAO user id -> name, `saved` maps user id -> the name
+ * saved in the app for this network. The order is: the network's name, then the saved one, then the CID/VID.
+ */
+export function buildLists(settings, feed, controllerFeed, airport, names = {}, saved = {}) {
   const own = settings.callsign;
   const same = (c) => c.toLowerCase() === own.toLowerCase();
   const ownAircraft = own ? feed.find((a) => same(a.callsign)) ?? null : null;
@@ -369,10 +372,11 @@ export function buildLists(settings, feed, controllerFeed, airport, names = {}) 
   const built = [];
   for (const ac of candidates) {
     if (ownAircraft && same(ac.callsign)) continue;
-    const resolved = ac.name ?? names[ac.userId] ?? null;
+    const registered = ac.name ?? names[ac.userId] ?? null;
+    const resolved = registered ?? saved[ac.userId] ?? null;
     built.push({
       aircraft: ac, distanceNm: reference ? distanceNm(reference.lat, reference.lon, ac.latitude, ac.longitude) : null,
-      displayName: resolved ?? ac.idLabel, nameKnown: resolved !== null,
+      displayName: resolved ?? ac.idLabel, nameKnown: resolved !== null, nameSaved: registered === null && resolved !== null,
     });
   }
   const rows = nearestThenSort(withinRange(built, settings.maxRangeNm), settings.maxAircraft, settings.sort ?? settings.defaultSort);
@@ -385,6 +389,8 @@ export function buildLists(settings, feed, controllerFeed, airport, names = {}) 
       const c = row.controller;
       let name = c.name;
       if (!name && ivao) name = names[c.userId] ?? null;
+      row.nameSaved = !name && !!saved[c.userId];
+      if (row.nameSaved) name = saved[c.userId];
       row.nameKnown = !!name;
       if (!name && c.userId) name = `${prefix} ${c.userId}`;
       row.displayName = name;

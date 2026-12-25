@@ -6,6 +6,7 @@ A web app (a PWA) that lists the closest VATSIM or IVAO aircraft (and ATC) to yo
 
 - Lists, map, SimBrief, IVAO names (with your own API key typed in Settings), TOD and ATC alerts.
 - Alerts only work while the page is open with the screen on (a web page cannot run in the background).
+- Saved pilot names, and backup and restore (`docs\js\backup.js`): the backup file is the same as in the Android and Windows apps. The IVAO key is never in it.
 - There is no built-in IVAO key: the page is public, so a key in it could be read by anyone.
 - Version and changes: `docs\js\version.js` (keep `CACHE` in `docs\sw.js` in step). The page updates itself the next time it is opened.
 - Tests: `node --test webtests/*.test.mjs` (no network needed).

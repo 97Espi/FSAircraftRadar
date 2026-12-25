@@ -1,6 +1,13 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.0.12';
+export const VERSION = '1.1.0';
 export const CHANGELOG = [
+  {
+    version: '1.1.0', date: '2026-12-25',
+    changes: [
+      'Backup and restore (Settings): save your settings and saved pilot names to a file, and restore them here or in the Android or Windows app. Their backups can be restored here too; settings this version does not have are skipped.',
+      'Saved pilot names (Settings > Pilot names): add, change or remove names by CID/VID. A saved name shows, with a bookmark, when the network gives none.',
+    ],
+  },
   {
     version: '1.0.12', date: '2026-12-17',
     changes: [

@@ -1,16 +1,20 @@
 import * as core from './core.js';
 import * as net from './net.js';
 import * as audio from './audio.js';
+import * as backup from './backup.js';
 import { VERSION, CHANGELOG } from './version.js';
 
 const L = window.L;
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SETTINGS_KEY = 'fsar-settings-v1';
+const NAMES_KEY = 'fsar-names-v1';
 
 // ---------- State ----------
 let settings;
 try { settings = core.mergeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY))); } catch { settings = core.mergeSettings(null); }
+let savedNames; // [{ network, id, name }]
+try { savedNames = backup.readNames(JSON.parse(localStorage.getItem(NAMES_KEY))); } catch { savedNames = []; }
 let sortOption = settings.defaultSort;
 let subView = 'Aircraft';
 // Wide window: list and map side by side. Narrower: one at a time, as chosen with List / Map (the choice is kept).
@@ -28,6 +32,10 @@ let loadSeq = 0, lastAttempt = 0, started = false;
 
 function save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage full or blocked */ } }
 function setSetting(patch) { settings = { ...settings, ...patch }; save(); applyTheme(); }
+function setNames(names) {
+  savedNames = names;
+  try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch { /* storage full or blocked */ }
+}
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
 
 function toast(text, ms = 4000) {
@@ -201,7 +209,7 @@ function aircraftHtml() {
   if (!st.lists.rows.length) return `<div class="empty">${emptyText()}</div>`;
   return st.lists.rows.map((r) => {
     const a = r.aircraft;
-    return `<div class="card"><div class="l1">${nameLine(a.callsign, r.displayName, r.nameKnown)}<span class="type">${esc(a.aircraftType || '—')}</span></div>
+    return `<div class="card"><div class="l1">${nameLine(a.callsign, r)}<span class="type">${esc(a.aircraftType || '—')}</span></div>
       <div class="l2"><span class="sub">${esc(core.aircraftLine(r))}</span><button class="ghost small" data-act="use" data-cs="${esc(a.callsign)}" title="Use as my callsign">Use</button></div></div>`;
   }).join('');
 }
@@ -213,14 +221,15 @@ function atcHtml() {
   }
   return st.lists.controllers.map((r, i) => {
     const c = r.controller;
-    return `<div class="card"><div class="l1">${nameLine(c.callsign, r.displayName, r.nameKnown)}<span class="type">${esc(core.positionLabel(c.position))}</span></div>
+    return `<div class="card"><div class="l1">${nameLine(c.callsign, r)}<span class="type">${esc(core.positionLabel(c.position))}</span></div>
       <div class="l2"><span class="sub">${esc(core.controllerLine(r))}</span><button class="ghost small" data-act="listen" data-i="${i}">Listen</button></div></div>`;
   }).join('');
 }
 
-/** "BAW123 · Maria Keller"; a bare CID/VID in grey; only the callsign when nothing is known. */
-function nameLine(callsign, name, known) {
-  const who = name ? ` · <span class="${known ? 'nm' : 'nm id'}">${esc(name)}</span>` : '';
+const BOOKMARK = '<svg class="bm" viewBox="0 0 24 24" role="img" aria-label="Name saved in the app"><path fill="currentColor" d="M6 3h12v18l-6-4.5L6 21z"/></svg>';
+/** "BAW123 · Maria Keller" (a bookmark marks a name you saved); a bare CID/VID in grey; only the callsign when nothing is known. */
+function nameLine(callsign, { displayName, nameKnown, nameSaved }) {
+  const who = displayName ? ` · <span class="${nameKnown ? 'nm' : 'nm id'}">${esc(displayName)}</span>${nameSaved ? BOOKMARK : ''}` : '';
   return `<span class="who">${logoImg(callsign, 'llogo')}<b>${esc(callsign)}</b>${who}</span>`;
 }
 
@@ -343,7 +352,7 @@ async function loadAllRoutes() {
 
 // ---------- Actions ----------
 function rebuild(resolveNames) {
-  st.lists = core.buildLists({ ...settings, sort: sortOption }, st.feed, st.controllerFeed, st.airport, st.ivaoNames);
+  st.lists = core.buildLists({ ...settings, sort: sortOption }, st.feed, st.controllerFeed, st.airport, st.ivaoNames, backup.namesOf(savedNames, settings.network));
   syncUi(); renderContent();
   if (resolveNames && settings.network === 'IVAO') resolveIvaoNames();
   if (st.lists.ownAircraft) loadRouteFor(st.lists.ownAircraft);
@@ -548,6 +557,12 @@ function openSettings() {
     ${soundFields('todSound', s.todSound, 'TOD')}${soundFields('atcSound', s.atcSound, 'ATC')}</div>
   <div class="group"><h3>Appearance</h3>
     <div class="field"><label>Theme</label><select data-k="theme"><option value="system"${s.theme === 'system' ? ' selected' : ''}>Follow phone's theme</option><option value="light"${s.theme === 'light' ? ' selected' : ''}>Light</option><option value="dark"${s.theme === 'dark' ? ' selected' : ''}>Dark</option></select></div></div>
+  <div class="group"><h3>Pilot names</h3>
+    <div class="field"><button class="ghost" id="btnNames">Saved pilot names (${savedNames.length})</button><div class="hint">Shown when a network gives no name for a pilot or controller.</div></div></div>
+  <div class="group"><h3>Backup and restore</h3>
+    <div class="field"><div class="btns"><button class="ghost" id="btnBackup">Back up…</button><button class="ghost" id="btnRestore">Restore…</button></div>
+      <input type="file" id="fileRestore" hidden>
+      <div class="hint">Save your settings and saved names to a file, and put them back later or on another device: the Android, Windows and web versions read each other's backups. Restoring replaces what the app has now; settings this version does not have are skipped. Your own IVAO API key is not included.</div></div></div>
   <div class="group"><h3>About</h3>
     <div class="field"><button class="ghost" id="btnAbout2">About FS Aircraft Radar</button></div></div></div>`;
   const sh = sheet('Settings', html, () => { syncUi(); rebuild(false); restartAlerts(); });
@@ -574,6 +589,83 @@ function openSettings() {
     const p = b.dataset.test; audio.play({ ...settings[p], times: 1 }, p === 'todSound' ? 'tod' : 'atc');
   }));
   $('#btnAbout2').addEventListener('click', openAbout);
+  $('#btnNames').addEventListener('click', () => openNames());
+  $('#btnBackup').addEventListener('click', () => askScope('Back up', 'What do you want to back up?', true, true, saveBackup));
+  $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
+  $('#fileRestore').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    e.target.value = ''; // the same file can be chosen again
+    let content;
+    try { content = backup.parseBackup(await file.text()); } catch (err) { toast(err.message || 'Could not read the file.'); return; }
+    askScope('Restore', 'What do you want to restore from this file? It replaces what the app has now.', !!content.settings, !!content.names, (scope) => restoreBackup(content, scope));
+  });
+}
+
+// ---------- Saved names, backup and restore ----------
+/** The sheets opened from Settings go back to it, with the values as they are now. */
+const backToSettings = () => { rebuild(false); openSettings(); };
+
+function openNames(edit = null) {
+  const rows = savedNames.map((n, i) => `<div class="field nrow"><div class="nm"><div>${esc(n.name)}</div><div class="hint">${n.network} ${n.network === 'VATSIM' ? 'CID' : 'VID'} ${n.id}</div></div>
+    <button class="ghost small" data-edit="${i}">Edit</button><button class="ghost small" data-del="${i}">Remove</button></div>`).join('');
+  sheet('Pilot names', `<div class="group"><h3>${edit ? 'Change a name' : 'Add a name'}</h3>
+      <div class="field"><label for="nmNet">Network</label><select id="nmNet">${optionHtml(backup.NETWORKS, edit?.network ?? settings.network)}</select></div>
+      <div class="field"><label for="nmId">CID or VID</label><input type="text" id="nmId" inputmode="numeric" maxlength="7" autocomplete="off" value="${edit?.id ?? ''}"></div>
+      <div class="field"><label for="nmName">Name</label><input type="text" id="nmName" maxlength="60" autocomplete="off" value="${esc(edit?.name)}"></div>
+      <div class="field"><button class="primary" id="nmSave">Save name</button></div></div>
+    <div class="group"><h3>Saved names (${savedNames.length})</h3>${rows || '<div class="field"><div class="hint">None yet.</div></div>'}</div>`, backToSettings);
+  $('#nmSave').addEventListener('click', () => {
+    const network = $('#nmNet').value, id = $('#nmId').value;
+    const next = backup.withName(savedNames, network, id, $('#nmName').value);
+    if (!next) { toast(backup.parseId(network, id) === null ? `Enter ${network === 'VATSIM' ? 'a VATSIM CID (up to 7 digits)' : 'an IVAO VID (up to 6 digits)'}.` : 'Enter a name.'); return; }
+    // A changed ID moves the name instead of leaving a second one behind.
+    const moved = edit && (edit.network !== network || edit.id !== backup.parseId(network, id));
+    setNames(moved ? backup.withoutName(next, edit.network, edit.id) : next);
+    toast('Name saved.'); openNames();
+  });
+  document.querySelectorAll('#sheet [data-edit]').forEach((b) => b.addEventListener('click', () => openNames(savedNames[Number(b.dataset.edit)])));
+  document.querySelectorAll('#sheet [data-del]').forEach((b) => b.addEventListener('click', () => {
+    const n = savedNames[Number(b.dataset.del)];
+    setNames(backup.withoutName(savedNames, n.network, n.id)); toast(`Removed ${n.name}.`); openNames();
+  }));
+}
+
+/** Asks which part to back up or restore; a part the file lacks can't be chosen. */
+function askScope(title, question, hasSettings, hasNames, onChosen) {
+  const options = [['everything', 'All settings, with the saved names', hasSettings && hasNames], ['settings', 'All settings only', hasSettings], ['names', 'All saved names only', hasNames]];
+  const first = options.find((o) => o[2])[0];
+  sheet(title, `<div class="group"><div class="field">${esc(question)}</div>
+    ${options.map(([v, label, on]) => `<div class="field"><label class="check"><input type="radio" name="scope" value="${v}"${v === first ? ' checked' : ''}${on ? '' : ' disabled'}><span${on ? '' : ' class="hint"'}>${label}</span></label></div>`).join('')}
+    <div class="field"><button class="primary" id="btnScope">${esc(title)}</button></div></div>`, backToSettings);
+  $('#btnScope').addEventListener('click', () => onChosen(document.querySelector('#sheet [name="scope"]:checked').value));
+}
+
+async function saveBackup(scope) {
+  const d = new Date(), two = (n) => String(n).padStart(2, '0');
+  const name = `FSAircraftRadar-${scope}-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.fsarbackup.json`;
+  const file = new File([backup.createBackup(settings, savedNames, scope)], name, { type: 'application/json' });
+  // On an iPhone the Share sheet offers "Save to Files", also from the Home Screen, where a download may not.
+  if (isIos && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); backToSettings(); return; }
+    catch (e) { if (e.name === 'AbortError') return; /* otherwise: try the download */ }
+  }
+  const url = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  backToSettings(); toast(`Backup saved as ${name}`);
+}
+
+function restoreBackup(content, scope) {
+  if (scope !== 'settings' && content.names) setNames(content.names);
+  if (scope !== 'names' && content.settings) {
+    loadSeq++; // a load still running is for the old settings
+    settings = backup.applyBackup(content.settings, settings); save(); applyTheme();
+    sortOption = settings.defaultSort;
+    Object.assign(st, { loading: false, simbriefBusy: false, error: null, lastUpdated: null, feed: [], controllerFeed: [], airport: null, selected: null });
+    backToSettings();
+    loadWithAutoSimbrief(); restartAlerts();
+  } else backToSettings();
+  toast({ everything: 'Restored the settings and the saved names.', settings: 'Restored the settings.', names: 'Restored the saved names.' }[scope]);
 }
 
 function openAbout() {
