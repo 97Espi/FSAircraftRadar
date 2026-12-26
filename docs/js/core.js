@@ -357,7 +357,7 @@ export function nearestThenSort(rows, limit, option) {
 
 /**
  * Builds the aircraft and controller lists from a feed. `names` maps IVAO user id -> name, `saved` maps user id -> the name
- * saved in the app for this network. The order is: the network's name, then the saved one, then the CID/VID.
+ * saved in the app for this network. The order is: the saved name, then the network's (public name or nickname), then the CID/VID.
  */
 export function buildLists(settings, feed, controllerFeed, airport, names = {}, saved = {}) {
   const own = settings.callsign;
@@ -369,16 +369,14 @@ export function buildLists(settings, feed, controllerFeed, airport, names = {}, 
   } else if (ownAircraft) { reference = { lat: ownAircraft.latitude, lon: ownAircraft.longitude }; source = 'ownAircraft'; }
 
   const candidates = settings.referenceMode === 'callsign' && !reference ? [] : feed;
-  const built = [];
-  for (const ac of candidates) {
-    if (ownAircraft && same(ac.callsign)) continue;
-    const registered = ac.name ?? names[ac.userId] ?? null;
-    const resolved = registered ?? saved[ac.userId] ?? null;
-    built.push({
+  const rowOf = (ac) => {
+    const savedName = saved[ac.userId] ?? null, resolved = savedName ?? ac.name ?? names[ac.userId] ?? null;
+    return {
       aircraft: ac, distanceNm: reference ? distanceNm(reference.lat, reference.lon, ac.latitude, ac.longitude) : null,
-      displayName: resolved ?? ac.idLabel, nameKnown: resolved !== null, nameSaved: registered === null && resolved !== null,
-    });
-  }
+      displayName: resolved ?? ac.idLabel, nameKnown: resolved !== null, nameSaved: savedName !== null,
+    };
+  };
+  const built = candidates.filter((ac) => !(ownAircraft && same(ac.callsign))).map(rowOf);
   const rows = nearestThenSort(withinRange(built, settings.maxRangeNm), settings.maxAircraft, settings.sort ?? settings.defaultSort);
 
   let controllers = [];
@@ -387,16 +385,16 @@ export function buildLists(settings, feed, controllerFeed, airport, names = {}, 
     controllers = controllersInRange(controllerFeed, reference.lat, reference.lon, settings.maxRangeNm);
     for (const row of controllers) {
       const c = row.controller;
-      let name = c.name;
+      row.nameSaved = !!saved[c.userId];
+      let name = row.nameSaved ? saved[c.userId] : c.name;
       if (!name && ivao) name = names[c.userId] ?? null;
-      row.nameSaved = !name && !!saved[c.userId];
-      if (row.nameSaved) name = saved[c.userId];
       row.nameKnown = !!name;
       if (!name && c.userId) name = `${prefix} ${c.userId}`;
       row.displayName = name;
     }
   }
-  return { rows, controllers, source, reference, ownAircraft: source === 'ownAircraft' ? ownAircraft : null };
+  const isOwn = source === 'ownAircraft';
+  return { rows, controllers, source, reference, ownAircraft: isOwn ? ownAircraft : null, ownRow: isOwn ? rowOf(ownAircraft) : null };
 }
 
 export function listenInfo(network, callsign, frequency) {

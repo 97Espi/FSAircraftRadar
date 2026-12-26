@@ -47,7 +47,7 @@ test('what does not fit is skipped, other files are refused', () => {
   for (const bad of ['hello', 'null', '[]', '{"settings":{}}', '{"app":"FSAircraftRadar backup","format":1}', '{"app":"FSAircraftRadar backup","format":2,"names":[]}']) assert.throws(() => b.parseBackup(bad));
 });
 
-test('saved names: rules, and the fallback in the lists', () => {
+test('saved names: rules, and shown first in the lists', () => {
   assert.equal(b.withName([], 'IVAO', '1234567', 'Too long id'), null);
   assert.equal(b.withName([], 'VATSIM', '5', '   '), null);
   const names = b.withName(NAMES, 'VATSIM', ' 1234567 ', ' Jane   Roe ');
@@ -62,6 +62,10 @@ test('saved names: rules, and the fallback in the lists', () => {
   const row = (cs) => l.rows.find((r) => r.aircraft.callsign === cs);
   assert.deepEqual([row('A').displayName, row('A').nameKnown, row('A').nameSaved], ['Jane Roe', true, true]);
   assert.deepEqual([row('B').displayName, row('B').nameSaved], ['CID 9', false]);
-  assert.deepEqual([row('C').displayName, row('C').nameSaved], ['Network Name', false]);
+  assert.deepEqual([row('C').displayName, row('C').nameSaved], ['Jane Roe', true]);
+  assert.deepEqual([l.ownRow.displayName, l.ownRow.nameKnown], ['CID 1', false]);
+  const own = (names, saved) => c.buildLists(s, feed, atc, null, names, saved).ownRow;
+  assert.deepEqual([own({ 1: 'Nick' }, {}).displayName, own({ 1: 'Nick' }, { 1: 'Mine' }).displayName], ['Nick', 'Mine']);
+  assert.equal(c.buildLists({ ...s, referenceMode: 'airport' }, feed, atc, null).ownRow, null);
   assert.deepEqual([l.controllers[0].displayName, l.controllers[0].nameSaved], ['Jane Roe', true]);
 });

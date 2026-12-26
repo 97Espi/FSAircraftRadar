@@ -24,7 +24,7 @@ const showMap = () => isSplit() || settings.viewMode === 'map';
 const mapOpts = { allRoutes: false, showAtc: true };
 const st = {
   loading: false, error: null, lastUpdated: null, simbriefBusy: false,
-  feed: [], controllerFeed: [], airport: null, lists: { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null },
+  feed: [], controllerFeed: [], airport: null, lists: { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null, ownRow: null },
   ivaoNames: {}, failedNames: new Set(), keyRejected: false, routeAirports: {}, selected: null,
   alertStatus: null, soundPlaying: false,
 };
@@ -116,7 +116,7 @@ function buildShell() {
   $('#inRef').addEventListener('change', (e) => {
     if (settings.referenceMode === 'callsign') { setSetting({ callsign: core.normalizeCallsign(e.target.value) }); }
     else setSetting({ airportIcao: core.normalizeIcao(e.target.value) });
-    st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+    st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null, ownRow: null };
     syncUi();
     if (canLoad()) refresh(); else renderContent();
     restartAlerts();
@@ -160,9 +160,12 @@ function syncUi() {
   if (st.error) status = `<span class="err">${esc(st.error)}</span>`;
   else if (st.lastUpdated && !st.loading) {
     const t = st.lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const ref = st.lists.source === 'ownAircraft' ? `around ${esc(settings.callsign)}` : st.lists.source === 'airport' ? `around ${esc(st.airport?.icao)} ${esc(st.airport?.name)}` : '';
+    const ref = st.lists.source === 'ownAircraft' ? 'around your aircraft' : st.lists.source === 'airport' ? `around ${esc(st.airport?.icao)} ${esc(st.airport?.name)}` : '';
     status = `Updated ${t} ${ref}`;
   }
+  // Your own aircraft: callsign and name (saved name, else the network's, else the CID/VID)
+  const mine = st.lists.ownRow;
+  if (mine) status = `<div class="card own"><div class="l1"><span class="sub">You</span>${nameLine(mine.aircraft.callsign, mine)}</div></div>${status}`;
   $('#status').innerHTML = status;
 
   const bar = $('#alertbar');
@@ -310,7 +313,7 @@ function drawMap(fit) {
   if (own) {
     routeLine(own, '#d32f2f');
     L.marker([own.latitude, own.longitude], { icon: L.divIcon({ className: 'plane', html: planeSvg('#e53935', own.headingDeg), iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 1000 })
-      .bindPopup(`<b>${esc(own.callsign)}</b> (you)<br>${esc(own.aircraftType)} · ${esc(core.routeText(own))}`).addTo(layers);
+      .bindPopup(`<b>${esc(own.callsign)}</b> (you)<br>${esc(st.lists.ownRow.displayName)}<br>${esc(own.aircraftType)} · ${esc(core.routeText(own))}`).addTo(layers);
   }
   if (mapOpts.allRoutes) for (const r of st.lists.rows) routeLine(r.aircraft, '#7e9bb8');
   const sel = st.lists.rows.find((r) => r.aircraft.callsign === st.selected);
@@ -362,7 +365,7 @@ function rebuild(resolveNames) {
 function setNetwork(n) {
   if (n === settings.network) return;
   setSetting({ network: n });
-  st.feed = []; st.controllerFeed = []; st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+  st.feed = []; st.controllerFeed = []; st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null, ownRow: null };
   st.error = null; st.lastUpdated = null; st.selected = null;
   syncUi(); renderContent();
   if (canLoad()) refresh();
@@ -373,7 +376,7 @@ function setReferenceMode(m) {
   if (m === settings.referenceMode) return;
   loadSeq++; st.loading = false; st.simbriefBusy = false;
   setSetting({ referenceMode: m });
-  st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null };
+  st.lists = { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null, ownRow: null };
   st.airport = null; st.error = null; st.lastUpdated = null;
   syncUi(); renderContent();
   loadWithAutoSimbrief();
@@ -437,7 +440,7 @@ async function refresh() {
 async function resolveIvaoNames() {
   const key = settings.ivaoApiKey.trim();
   if (!key || st.keyRejected) return;
-  const wanted = [...st.lists.rows.map((r) => [r.aircraft.userId, r.aircraft.sessionId]), ...st.lists.controllers.map((r) => [r.controller.userId, r.controller.sessionId])];
+  const wanted = [...[st.lists.ownRow, ...st.lists.rows].filter(Boolean).map((r) => [r.aircraft.userId, r.aircraft.sessionId]), ...st.lists.controllers.map((r) => [r.controller.userId, r.controller.sessionId])];
   const seen = new Set(), todo = [];
   for (const [uid, sid] of wanted) {
     if (!uid || st.ivaoNames[uid] || st.failedNames.has(uid) || seen.has(uid)) continue;
@@ -558,7 +561,7 @@ function openSettings() {
   <div class="group"><h3>Appearance</h3>
     <div class="field"><label>Theme</label><select data-k="theme"><option value="system"${s.theme === 'system' ? ' selected' : ''}>Follow phone's theme</option><option value="light"${s.theme === 'light' ? ' selected' : ''}>Light</option><option value="dark"${s.theme === 'dark' ? ' selected' : ''}>Dark</option></select></div></div>
   <div class="group"><h3>Pilot names</h3>
-    <div class="field"><button class="ghost" id="btnNames">Saved pilot names (${savedNames.length})</button><div class="hint">Shown when a network gives no name for a pilot or controller.</div></div></div>
+    <div class="field"><button class="ghost" id="btnNames">Saved pilot names (${savedNames.length})</button><div class="hint">Shown before the name the network gives for a pilot or controller.</div></div></div>
   <div class="group"><h3>Backup and restore</h3>
     <div class="field"><div class="btns"><button class="ghost" id="btnBackup">Back up…</button><button class="ghost" id="btnRestore">Restore…</button></div>
       <input type="file" id="fileRestore" hidden>

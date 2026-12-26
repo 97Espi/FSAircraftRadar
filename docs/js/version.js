@@ -1,6 +1,13 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.1.1';
+export const VERSION = '1.2.0';
 export const CHANGELOG = [
+  {
+    version: '1.2.0', date: '2026-12-26',
+    changes: [
+      'Callsign mode shows your own aircraft too: "You" with your callsign and your name or CID/VID, above the status line and on the map.',
+      "Names now show in this order everywhere: your saved name, then the network's public name or nickname, then the CID/VID. Before, a saved name showed only when the network gave none.",
+    ],
+  },
   {
     version: '1.1.1', date: '2026-12-25',
     changes: [

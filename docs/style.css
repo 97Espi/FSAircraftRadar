@@ -51,6 +51,9 @@ button.ghost { background: transparent; color: var(--accent); border: 1px solid 
 .card .bm { width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; color: var(--accent); }
 .card .type { white-space: nowrap; flex: none; }
 .card .l2 { margin-top: 2px; }
+.card.own { padding: 7px 12px; color: var(--text); }
+.card.own .l1 { justify-content: flex-start; }
+.card.own .sub { flex: none; }
 .card .sub { color: var(--muted); font-size: 14px; min-width: 0; }
 button.ghost.small { padding: 4px 10px; font-size: 13px; border-radius: 8px; align-self: center; }
 .empty { text-align: center; color: var(--muted); padding: 36px 12px; }
