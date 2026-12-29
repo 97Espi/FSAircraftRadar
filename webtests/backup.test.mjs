@@ -11,11 +11,11 @@ const changed = {
   todSound: { kind: 'tone', toneHz: 900, times: 5 }, atcSound: { kind: 'builtIn', toneHz: 500, times: 0 },
 };
 
-test('everything comes back on the web, without the key', () => {
-  const text = b.createBackup({ ...changed, ivaoApiKey: 'secret-key' }, NAMES, 'everything');
-  assert.ok(!text.includes('secret-key'));
+test('everything comes back on the web, without what is only for this browser', () => {
+  const text = b.createBackup({ ...changed, ivaoNoteHidden: true }, NAMES, 'everything');
+  assert.ok(!/ivao(Note|-login)/i.test(text));
   const back = b.parseBackup(text);
-  assert.deepEqual(b.applyBackup(back.settings, c.mergeSettings({ ivaoApiKey: 'mine' })), { ...changed, ivaoApiKey: 'mine' });
+  assert.deepEqual(b.applyBackup(back.settings, c.mergeSettings({ ivaoNoteHidden: true, ivaoApiKey: 'old key' })), { ...changed, ivaoNoteHidden: true });
   assert.deepEqual(back.names, NAMES);
   assert.equal(b.parseBackup(b.createBackup(changed, NAMES, 'settings')).names, null);
   assert.equal(b.parseBackup(b.createBackup(changed, NAMES, 'names')).settings, null);

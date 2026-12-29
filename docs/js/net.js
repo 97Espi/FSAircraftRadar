@@ -38,18 +38,29 @@ export const fetchFeed = (network) => (network === 'VATSIM' ? fetchVatsim() : fe
 
 export class IvaoAuthError extends Error {}
 
-/** Best-effort name lookup, needs an API key. Throws IvaoAuthError if the key is rejected. */
-export async function fetchIvaoName(userId, sessionId, apiKey) {
-  const headers = { apiKey };
+/** For the log-in (login.js): any HTTP answer comes back as { status, ok, body }; it throws only when IVAO is not reached. */
+export const ivaoGet = (url, headers) => getJson(url, headers, { allowError: true });
+export async function ivaoPost(url, fields) {
+  const r = await fetch(url, { method: 'POST', body: new URLSearchParams(fields), cache: 'no-store', referrerPolicy: 'no-referrer' });
+  let body = null;
+  try { body = await r.json(); } catch { body = null; }
+  return { status: r.status, ok: r.ok, body };
+}
+
+/**
+ * Best-effort name lookup with the IVAO log-in (`ask` from login.js). Throws IvaoAuthError if the log-in is not
+ * accepted; a refusal for one member (403) only means there is no name to show.
+ */
+export async function fetchIvaoName(userId, sessionId, ask) {
   let realName = null;
   const full = (o) => { if (!o) return null; const t = `${o.firstName ?? ''} ${o.lastName ?? ''}`.trim(); return t || null; };
   if (sessionId) {
-    const s = await getJson(`https://api.ivao.aero/v2/tracker/sessions/${sessionId}`, headers, { allowError: true });
-    if (s.status === 401 || s.status === 403) throw new IvaoAuthError();
+    const s = await ask(`https://api.ivao.aero/v2/tracker/sessions/${sessionId}`);
+    if (s.status === 401) throw new IvaoAuthError();
     if (s.ok && s.body) realName = full(s.body.user);
   }
-  const u = await getJson(`https://api.ivao.aero/v2/users/${userId}`, headers, { allowError: true });
-  if (u.status === 401 || u.status === 403) throw new IvaoAuthError();
+  const u = await ask(`https://api.ivao.aero/v2/users/${userId}`);
+  if (u.status === 401) throw new IvaoAuthError();
   let nickname = null;
   if (u.ok && u.body) {
     if (!realName) realName = full(u.body);

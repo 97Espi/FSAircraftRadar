@@ -2,6 +2,7 @@ import * as core from './core.js';
 import * as net from './net.js';
 import * as audio from './audio.js';
 import * as backup from './backup.js';
+import { createLogin, redirectFor } from './login.js';
 import { VERSION, CHANGELOG } from './version.js';
 
 const L = window.L;
@@ -25,9 +26,39 @@ const mapOpts = { allRoutes: false, showAtc: true };
 const st = {
   loading: false, error: null, lastUpdated: null, simbriefBusy: false,
   feed: [], controllerFeed: [], airport: null, lists: { rows: [], controllers: [], source: 'none', reference: null, ownAircraft: null, ownRow: null },
-  ivaoNames: {}, failedNames: new Set(), keyRejected: false, routeAirports: {}, selected: null,
+  ivaoNames: {}, failedNames: new Set(), routeAirports: {}, selected: null,
   alertStatus: null, soundPlaying: false,
 };
+// The optional IVAO log-in: only names on IVAO need it.
+const ivao = createLogin({
+  storage: { // read each time: a browser that blocks storage must not stop the page
+    getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k),
+  }, get: net.ivaoGet, post: net.ivaoPost,
+  lock: (work) => (navigator.locks ? navigator.locks.request('fsar-ivao-login', work) : work()),
+});
+const IVAO_WHY = `Why log in? IVAO gives the names of its members only to people who are logged in. With your own IVAO account the app shows, for pilots and ATC on IVAO:
+  <br>• their nickname, if they set one<br>• their real name, if they share it<br>Without it you see their VID. Everything else works without a log-in, and VATSIM never needs one.
+  <br>IVAO's own page asks for your password; this page never sees it. The log-in is kept in this browser only.`;
+async function logInToIvao() {
+  try { location.assign(await ivao.begin(redirectFor(location.hostname))); } catch (e) { toast(e.message || 'Could not open the log-in.'); }
+}
+function logOutOfIvao() {
+  const done = ivao.logOut(); // forgotten here at once; IVAO is told in the background
+  st.ivaoNames = {}; st.failedNames.clear();
+  rebuild(false);
+  return done;
+}
+/** Back from IVAO's page: its answer is in the address, and leaves it straight away. */
+async function finishIvaoLogIn() {
+  const search = location.search;
+  if (!/[?&]state=/.test(search)) return;
+  history.replaceState(null, '', location.pathname);
+  const result = await ivao.finish(search, redirectFor(location.hostname));
+  if (!result) return;
+  if (!result.problem) setSetting({ ivaoNoteHidden: false }); // so that a log-in that ends later is noticed
+  toast(result.problem || `Logged in to IVAO as ${ivao.user().label}.`);
+}
+
 let loadSeq = 0, lastAttempt = 0, started = false;
 
 function save() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage full or blocked */ } }
@@ -61,6 +92,7 @@ function buildShell() {
     <div class="row"><input type="text" id="inRef" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="ghost" id="btnSimbrief">SimBrief</button></div>
     <div class="row"><div class="seg" id="segNet"><button data-v="VATSIM">VATSIM</button><button data-v="IVAO">IVAO</button></div></div>
+    <div id="ivaoNote"></div>
     <div class="slider"><label for="rngMax"><span>Nearest aircraft to show</span><span class="val" id="valMax"></span></label>
       <input type="range" id="rngMax" min="1" max="${core.LIMITS.maxAircraft}" step="1"></div>
     <div class="slider"><label for="rngRange"><span>Maximum range</span><span class="val" id="valRange"></span></label>
@@ -127,7 +159,22 @@ function buildShell() {
 
 splitMq.addEventListener('change', () => { syncUi(); renderContent(); });
 
+/** Why an IVAO log-in; only while IVAO is chosen and nobody is logged in. */
+function syncIvaoNote() {
+  const box = $('#ivaoNote'), u = ivao.user();
+  const kind = settings.network !== 'IVAO' || settings.ivaoNoteHidden || (u && !u.ended) ? '' : u ? 'ended' : 'why';
+  if (box.dataset.kind === kind) return;
+  box.dataset.kind = kind;
+  if (!kind) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="box" style="padding-top:10px"><div class="hint">${kind === 'ended' ? 'Your IVAO log-in has ended. Log in again to see names on IVAO.'
+    : 'Log in to IVAO to see the names of pilots and ATC. Without it you see their VID; everything else works.'}</div>
+    <div class="btns"><button class="ghost" id="btnNoteIn">Log in with IVAO</button><button class="ghost" id="btnNoteHide">Hide</button></div></div>`;
+  $('#btnNoteIn').addEventListener('click', logInToIvao);
+  $('#btnNoteHide').addEventListener('click', () => { setSetting({ ivaoNoteHidden: true }); syncIvaoNote(); });
+}
+
 function syncUi() {
+  syncIvaoNote();
   const pressed = (id, v) => document.querySelectorAll(`${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
   pressed('#segRef', settings.referenceMode); pressed('#segNet', settings.network); pressed('#segView', settings.viewMode); $('#segView').style.display = isSplit() ? 'none' : ''; pressed('#segSub', subView);
   const inp = $('#inRef'), cs = settings.referenceMode === 'callsign';
@@ -438,8 +485,7 @@ async function refresh() {
 }
 
 async function resolveIvaoNames() {
-  const key = settings.ivaoApiKey.trim();
-  if (!key || st.keyRejected) return;
+  if (!ivao.isLoggedIn()) return; // optional: without it the VIDs are shown
   const wanted = [...[st.lists.ownRow, ...st.lists.rows].filter(Boolean).map((r) => [r.aircraft.userId, r.aircraft.sessionId]), ...st.lists.controllers.map((r) => [r.controller.userId, r.controller.sessionId])];
   const seen = new Set(), todo = [];
   for (const [uid, sid] of wanted) {
@@ -447,19 +493,21 @@ async function resolveIvaoNames() {
     seen.add(uid); todo.push([uid, sid]);
   }
   if (!todo.length) return;
-  let found = false;
-  for (let i = 0; i < todo.length && !st.keyRejected; i += 4) {
+  try { if (!await ivao.token()) { syncUi(); return; } } catch { return; } // not reached to renew: the next refresh tries again
+  let found = false, refused = false;
+  for (let i = 0; i < todo.length && !refused && ivao.isLoggedIn(); i += 4) {
     const results = await Promise.all(todo.slice(i, i + 4).map(async ([uid, sid]) => {
-      try { return [uid, await net.fetchIvaoName(uid, sid, key), false]; }
+      try { return [uid, await net.fetchIvaoName(uid, sid, ivao.ask), false]; }
       catch (e) { return [uid, null, e instanceof net.IvaoAuthError]; }
     }));
+    if (!ivao.user()) return; // logged out meanwhile
     for (const [uid, name, rejected] of results) {
-      if (rejected) st.keyRejected = true;
+      if (rejected) refused = true;
       if (name) { st.ivaoNames[uid] = name; found = true; } else if (!rejected) st.failedNames.add(uid);
     }
   }
-  if (st.keyRejected) toast("IVAO rejected the API key, so names can't be looked up.");
   if (found) rebuild(false);
+  else if (refused) syncUi();
 }
 
 // ---------- Auto refresh ----------
@@ -534,6 +582,12 @@ function soundFields(prefix, snd, label) {
     <div class="field"><button class="ghost" data-test="${prefix}">Test ${label} sound</button></div>`;
 }
 
+function ivaoStatus() {
+  const u = ivao.user();
+  if (!u) return 'Not logged in.';
+  return u.ended ? `The log-in of ${esc(u.label)} has ended.` : `Logged in as ${esc(u.label)}.`;
+}
+
 function openSettings() {
   const s = settings;
   const html = `<div class="cols">
@@ -547,8 +601,10 @@ function openSettings() {
   <div class="group"><h3>SimBrief</h3>
     <div class="field"><label>Username or Pilot ID</label><input type="text" data-k="simbriefId" value="${esc(s.simbriefId)}" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="hint">Used to fetch your callsign and flight plan (for the top-of-descent alert).</div></div>
     <div class="field inline"><label>Fetch callsign at start</label><input type="checkbox" data-k="autoSimbrief" ${core.autoFetchSimbrief(s) ? 'checked' : ''}></div></div>
-  <div class="group"><h3>IVAO</h3>
-    <div class="field"><label>API key (optional)</label><input type="text" data-k="ivaoApiKey" value="${esc(s.ivaoApiKey)}" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="hint">Only for pilot names on IVAO. Kept on this phone only. This web version has no built-in key, because a key in a public page could be read by anyone.</div></div></div>
+  <div class="group"><h3>IVAO account (optional)</h3>
+    <div class="field"><div>${ivaoStatus()}</div>
+      <div class="btns">${ivao.isLoggedIn() ? '' : '<button class="primary" id="btnIvaoIn">Log in with IVAO</button>'}${ivao.user() ? '<button class="ghost" id="btnIvaoOut">Log out</button>' : ''}</div>
+      <div class="hint">${IVAO_WHY}</div></div></div>
   <div class="group"><h3>Alerts (while this page is open)</h3>
     <div class="field inline"><label>Top of descent</label><input type="checkbox" data-k="alertTod" ${s.alertTod ? 'checked' : ''}></div>
     <div class="field"><label>Alert distance before TOD</label><select data-k="todDistanceNm">${optionHtml(core.LIMITS.todDistances, s.todDistanceNm, (v) => `${v} NM`)}</select></div>
@@ -565,7 +621,7 @@ function openSettings() {
   <div class="group"><h3>Backup and restore</h3>
     <div class="field"><div class="btns"><button class="ghost" id="btnBackup">Back up…</button><button class="ghost" id="btnRestore">Restore…</button></div>
       <input type="file" id="fileRestore" hidden>
-      <div class="hint">Save your settings and saved names to a file, and put them back later or on another device: the Android, Windows and web versions read each other's backups. Restoring replaces what the app has now; settings this version does not have are skipped. Your own IVAO API key is not included.</div></div></div>
+      <div class="hint">Save your settings and saved names to a file, and put them back later or on another device: the Android, Windows and web versions read each other's backups. Restoring replaces what the app has now; settings this version does not have are skipped. Your IVAO log-in is not included.</div></div></div>
   <div class="group"><h3>About</h3>
     <div class="field"><button class="ghost" id="btnAbout2">About FS Aircraft Radar</button></div></div></div>`;
   const sh = sheet('Settings', html, () => { syncUi(); rebuild(false); restartAlerts(); });
@@ -575,14 +631,13 @@ function openSettings() {
     const handler = () => {
       const k = inp.dataset.k;
       let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'range' || inp.tagName === 'SELECT' && /^\d+$/.test(inp.value) ? Number(inp.value) : inp.value;
-      if (k === 'ivaoApiKey' || k === 'simbriefId') v = String(v).trim();
+      if (k === 'simbriefId') v = String(v).trim();
       if (k.includes('.')) {
         const [group, field] = k.split('.');
         setSetting({ [group]: { ...settings[group], [field]: v } });
         if (field === 'kind') { const t = el.querySelector(`[data-tone="${group}"]`); if (t) t.hidden = v !== 'tone'; }
         if (field === 'toneHz') inp.previousElementSibling.querySelector('.val').textContent = `${v} Hz`;
       } else setSetting({ [k]: v });
-      if (k === 'ivaoApiKey') { st.keyRejected = false; st.failedNames.clear(); }
       if (k === 'maxAircraft' || k === 'maxRangeNm' || k === 'autoRefreshSec') { const out = el.querySelector(`[data-val="${k}"]`); if (out) out.textContent = (labels[k] ?? String)(v); }
       if (k === 'defaultSort') sortOption = v;
     };
@@ -592,6 +647,8 @@ function openSettings() {
     const p = b.dataset.test; audio.play({ ...settings[p], times: 1 }, p === 'todSound' ? 'tod' : 'atc');
   }));
   $('#btnAbout2').addEventListener('click', openAbout);
+  $('#btnIvaoIn')?.addEventListener('click', logInToIvao);
+  $('#btnIvaoOut')?.addEventListener('click', () => { logOutOfIvao(); openSettings(); });
   $('#btnNames').addEventListener('click', () => openNames());
   $('#btnBackup').addEventListener('click', () => askScope('Back up', 'What do you want to back up?', true, true, saveBackup));
   $('#btnRestore').addEventListener('click', () => $('#fileRestore').click());
@@ -726,6 +783,8 @@ if (settings.lastSeenVersion !== VERSION) {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-started = true;
-loadWithAutoSimbrief();
-restartAlerts();
+finishIvaoLogIn().catch(() => {}).then(() => {
+  started = true;
+  loadWithAutoSimbrief();
+  restartAlerts();
+});

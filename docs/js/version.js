@@ -1,6 +1,14 @@
 // The web app's version and "Version changes". Newest first. Keep CACHE in sw.js in step with VERSION.
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const CHANGELOG = [
+  {
+    version: '1.3.0', date: '2026-12-29',
+    changes: [
+      'New: log in with your own IVAO account (Settings > IVAO account, or the note on the main page) to see the names of pilots and ATC on IVAO. It is optional: without it you see their VID, and everything else works as before. VATSIM never needs a log-in.',
+      "IVAO's own page asks for your password; this page never sees it.",
+      'Removed: the IVAO API key box. A key typed there before is deleted.',
+    ],
+  },
   {
     version: '1.2.0', date: '2026-12-26',
     changes: [

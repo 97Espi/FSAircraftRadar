@@ -56,7 +56,7 @@ const word = (o, ...keys) => { const v = value(o, ...keys); return typeof v === 
 
 const soundOut = (s) => ({ kind: s.kind === 'tone' ? 'TONE' : 'DEFAULT', file: '', fileTitle: '', toneHz: s.toneHz, times: s.times });
 
-/** scope: 'everything', 'settings' or 'names'. Your own IVAO API key is never written. */
+/** scope: 'everything', 'settings' or 'names'. The IVAO log-in is never written. */
 export function createBackup(s, names, scope) {
   const doc = { app: MARKER, format: FORMAT };
   if (scope !== 'names') {

@@ -6,7 +6,7 @@ export const EARTH_RADIUS_NM = 3440.065;
 export const DEFAULTS = {
   callsign: '', theme: 'system', viewMode: 'list', referenceMode: 'callsign', airportIcao: '',
   maxAircraft: 30, maxRangeNm: 50, simbriefId: '', autoRefresh: true, autoRefreshSec: 180,
-  autoSimbrief: null, network: 'VATSIM', defaultSort: 'Distance', ivaoApiKey: '', lastSeenVersion: null,
+  autoSimbrief: null, network: 'VATSIM', defaultSort: 'Distance', ivaoNoteHidden: false, lastSeenVersion: null,
   keepAwake: true, alertTod: true, todDistanceNm: 30, alertAtcVatsim: true, alertAtcIvao: true, alertEveryAtc: false,
   todSound: { kind: 'builtIn', toneHz: 880, times: 1 },
   atcSound: { kind: 'builtIn', toneHz: 660, times: 1 },

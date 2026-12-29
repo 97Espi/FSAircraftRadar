@@ -1,6 +1,6 @@
 // Network first, so a new version arrives on the next open; the cache is only a fallback when offline.
-const CACHE = 'fsar-web-1.2.0';
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/core.js', 'js/net.js', 'js/audio.js', 'js/backup.js', 'js/version.js',
+const CACHE = 'fsar-web-1.3.0';
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/core.js', 'js/net.js', 'js/login.js', 'js/audio.js', 'js/backup.js', 'js/version.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -14,7 +14,9 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // feeds and map tiles go straight to the network
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' }).then((r) => { // no-cache: revalidate, so a normal F5 shows the newest files, not the 10-minute HTTP cache
-      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+      if (r.ok && !url.search) { // an address with IVAO's log-in answer in it is never kept
+        const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return r;
     }).catch(() => caches.match(e.request).then((m) => m || caches.match('index.html')))
   );
